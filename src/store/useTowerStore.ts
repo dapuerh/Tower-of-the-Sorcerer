@@ -30,6 +30,7 @@ import type {
   FloatingEffect,
   FloorDef,
   GameConfig,
+  GameDifficulty,
   GameRuntimeState,
   GridPos,
   HeroStats,
@@ -114,8 +115,10 @@ interface TowerStore {
   mode: AppMode;
   setMode: (mode: AppMode) => void;
   playScreen: PlayScreen;
-  startNewGame: () => void;
-  startGameWithSeed: (seedCode: string) => boolean;
+  selectedDifficulty: GameDifficulty;
+  setSelectedDifficulty: (difficulty: GameDifficulty) => void;
+  startNewGame: (difficulty?: GameDifficulty) => void;
+  startGameWithSeed: (seedCode: string, difficulty?: GameDifficulty) => boolean;
   returnToTitle: () => void;
   exitGame: () => void;
   isMonsterBookOpen: boolean;
@@ -204,10 +207,14 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   mode: 'play',
   setMode: (mode) => set({ mode: IS_STANDARD_EDITION ? 'play' : mode }),
   playScreen: 'title',
-  startNewGame: () => {
-    const { project } = get();
+  selectedDifficulty: 'normal',
+  setSelectedDifficulty: (selectedDifficulty) => set({ selectedDifficulty }),
+  startNewGame: (overrideDifficulty) => {
+    const { project, selectedDifficulty } = get();
+    const difficulty = overrideDifficulty ?? selectedDifficulty;
     set({
-      runtime: createInitialRuntime(project),
+      selectedDifficulty: difficulty,
+      runtime: createInitialRuntime(project, { difficulty }),
       mode: 'play',
       playScreen: 'playing',
       activeBattle: null,
@@ -219,17 +226,23 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       combatFlash: null,
     });
   },
-  startGameWithSeed: (seedCode) => {
+  startGameWithSeed: (seedCode, overrideDifficulty) => {
     const parsed = parseSeedCode(seedCode);
     if (!parsed) return false;
-    const { project } = get();
-    const nextRuntime = createInitialRuntime(project, { seed: parsed.numericSeed });
+    const { project, selectedDifficulty } = get();
+    const difficulty = overrideDifficulty ?? selectedDifficulty;
+    const diffLabel = difficulty === 'hard' ? '困難' : '一般';
+    const nextRuntime = createInitialRuntime(project, {
+      seed: parsed.numericSeed,
+      difficulty,
+    });
     set({
+      selectedDifficulty: difficulty,
       runtime: {
         ...nextRuntime,
         lastMessage: {
           id: Date.now(),
-          text: `已依生成碼（${parsed.normalizedCode}）載入魔塔佈局，正位於 0F 地面層 · 魔塔廣場。`,
+          text: `已依【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）載入魔塔佈局，正位於 0F 地面層 · 魔塔廣場。`,
           tone: 'success',
         },
       },
@@ -522,9 +535,10 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   restartGame: () => {
-    const { project } = get();
+    const { project, runtime, selectedDifficulty } = get();
+    const difficulty = runtime.difficulty ?? selectedDifficulty;
     set({
-      runtime: createInitialRuntime(project),
+      runtime: createInitialRuntime(project, { difficulty }),
       playScreen: 'playing',
       activeBattle: null,
       isShopOpen: false,
@@ -536,18 +550,20 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   restartGameSameSeed: () => {
-    const { project, runtime } = get();
+    const { project, runtime, selectedDifficulty } = get();
+    const difficulty = runtime.difficulty ?? selectedDifficulty;
+    const diffLabel = difficulty === 'hard' ? '困難' : '一般';
     const parsed = runtime.runSeed ? parseSeedCode(runtime.runSeed) : null;
     const nextRuntime = parsed
-      ? createInitialRuntime(project, { seed: parsed.numericSeed })
-      : createInitialRuntime(project);
+      ? createInitialRuntime(project, { seed: parsed.numericSeed, difficulty })
+      : createInitialRuntime(project, { difficulty });
     set({
       runtime: parsed
         ? {
             ...nextRuntime,
             lastMessage: {
               id: Date.now(),
-              text: `已使用相同生成碼（${parsed.normalizedCode}）重新開始，正位於 0F 地面層 · 魔塔廣場。`,
+              text: `已使用相同【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）重新開始，正位於 0F 地面層 · 魔塔廣場。`,
               tone: 'info',
             },
           }
@@ -611,6 +627,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       floorName: floorDef?.name ?? `第 ${runtime.currentFloor} 層`,
       floorNumber: runtime.currentFloor,
       runSeed: runtime.runSeed ?? null,
+      difficulty: runtime.difficulty ?? 'normal',
       heroSummary: {
         hp: runtime.hero.hp,
         atk: runtime.hero.atk,

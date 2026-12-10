@@ -1,5 +1,6 @@
 export type KeyColor = 'yellow' | 'blue' | 'red';
 export type Direction = 'up' | 'down' | 'left' | 'right';
+export type GameDifficulty = 'normal' | 'hard';
 export type MonsterTrait =
   | 'first_strike'
   | 'magic_attack'
@@ -231,6 +232,7 @@ export interface GameRuntimeState {
   floorGrids: Record<number, CellId[][]>;
   floorStairs: Record<number, FloorStairPositions>;
   runSeed: string | null;
+  difficulty?: GameDifficulty;
   shopPurchases: number;
   status: 'playing' | 'victory' | 'gameover';
   endingType?: EndingType;
@@ -248,6 +250,7 @@ export interface SaveSlot {
   floorName: string;
   floorNumber: number;
   runSeed?: string | null;
+  difficulty?: GameDifficulty;
   heroSummary: Pick<HeroStats, 'hp' | 'atk' | 'def' | 'gold'>;
   runtime: GameRuntimeState;
 }

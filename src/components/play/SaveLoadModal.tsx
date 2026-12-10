@@ -125,6 +125,7 @@ export function SaveLoadModal() {
           {SLOT_IDS.map((slotId) => {
             const slot = saveSlots[slotId];
             const seedCode = slot ? (slot.runSeed ?? slot.runtime?.runSeed ?? null) : null;
+            const slotDifficulty = slot ? (slot.difficulty ?? slot.runtime?.difficulty ?? 'normal') : 'normal';
 
             return (
               <div
@@ -137,6 +138,17 @@ export function SaveLoadModal() {
                     <span className="rounded bg-[#252d3d] px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#f2ca74]">
                       槽位 {slotId}
                     </span>
+                    {slot && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          slotDifficulty === 'hard'
+                            ? 'bg-[#e05353]/20 text-[#f79494]'
+                            : 'bg-[#44b878]/20 text-[#7fe3ab]'
+                        }`}
+                      >
+                        {slotDifficulty === 'hard' ? '困難' : '一般'}
+                      </span>
+                    )}
                     {slot ? (
                       <span className="text-sm font-semibold text-[#ebe4d3]">
                         {slot.floorNumber}F · {slot.floorName}

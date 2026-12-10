@@ -76,7 +76,9 @@ export function HeroHud({ onRequestRestart }: HeroHudProps) {
         </div>
       )}
 
-      {!runtime.isTestSession && runtime.runSeed && <SeedBadge runSeed={runtime.runSeed} />}
+      {!runtime.isTestSession && runtime.runSeed && (
+        <SeedBadge runSeed={runtime.runSeed} difficulty={runtime.difficulty} />
+      )}
 
       {/* 2. Primary Combat Stats (HP / ATK / DEF + Crit) */}
       <div className="flex flex-col gap-1.5">

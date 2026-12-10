@@ -321,7 +321,9 @@ export function PlayView() {
               快速測試
             </span>
           ) : (
-            runtime.runSeed && <SeedBadge runSeed={runtime.runSeed} compact />
+            runtime.runSeed && (
+              <SeedBadge runSeed={runtime.runSeed} difficulty={runtime.difficulty} compact />
+            )
           )}
         </div>
 

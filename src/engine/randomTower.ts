@@ -1,6 +1,7 @@
 import type {
   CellId,
   FloorStairPositions,
+  GameDifficulty,
   GridPos,
   MonsterDef,
   TowerProjectData,
@@ -40,6 +41,7 @@ export interface GeneratedFloorMeta {
 
 export interface GeneratedTowerResult {
   runSeed: string;
+  difficulty: GameDifficulty;
   floorGrids: Record<number, CellId[][]>;
   floorStairs: Record<number, FloorStairPositions>;
   floorMeta: Record<number, GeneratedFloorMeta>;
@@ -1001,10 +1003,69 @@ export function parseSeedCode(
   return { numericSeed, normalizedCode };
 }
 
+interface DifficultyGenerationProfile {
+  corridorClearPassChance: number;
+  corridorMonsterMin: number;
+  corridorMonsterMax: number;
+  stubMonsterChance: number;
+  extraDeadEndMonsterChance: number;
+  smallRoomMonsterChance: number;
+  largeRoomMonsterMin: number;
+  largeRoomMonsterMax: number;
+  redGemBase: number;
+  redGemBonusChance: number;
+  blueGemBase: number;
+  blueGemBonusChance: number;
+  yellowGemChance: number;
+  potionBase: number;
+  potionBonusChance: number;
+}
+
+const DIFFICULTY_PROFILES: Record<GameDifficulty, DifficultyGenerationProfile> = {
+  /** 一般難度：平衡每層怪物與屬性道具，中後期與 51F / -1F 雙 BOSS 皆具真實挑戰且穩健可通關 */
+  normal: {
+    corridorClearPassChance: 0.1,
+    corridorMonsterMin: 1,
+    corridorMonsterMax: 3,
+    stubMonsterChance: 0.4,
+    extraDeadEndMonsterChance: 0.32,
+    smallRoomMonsterChance: 0.6,
+    largeRoomMonsterMin: 1,
+    largeRoomMonsterMax: 2,
+    redGemBase: 1,
+    redGemBonusChance: 0.9,
+    blueGemBase: 1,
+    blueGemBonusChance: 0.9,
+    yellowGemChance: 0.85,
+    potionBase: 2,
+    potionBonusChance: 0.9,
+  },
+  /** 困難難度：每層怪物大幅增加（約 +44%），且攻防寶石、暴傷寶石與血瓶明顯縮減，極度考驗路線與商店精算 */
+  hard: {
+    corridorClearPassChance: 0.04,
+    corridorMonsterMin: 2,
+    corridorMonsterMax: 5,
+    stubMonsterChance: 0.78,
+    extraDeadEndMonsterChance: 0.72,
+    smallRoomMonsterChance: 0.92,
+    largeRoomMonsterMin: 2,
+    largeRoomMonsterMax: 3,
+    redGemBase: 1,
+    redGemBonusChance: 0.5,
+    blueGemBase: 1,
+    blueGemBonusChance: 0.5,
+    yellowGemChance: 0.5,
+    potionBase: 2,
+    potionBonusChance: 0.45,
+  },
+};
+
 export function generateRandomTower(
   project: TowerProjectData,
   explicitSeed?: number,
+  difficulty: GameDifficulty = 'normal',
 ): GeneratedTowerResult {
+  const diffProfile = DIFFICULTY_PROFILES[difficulty] ?? DIFFICULTY_PROFILES.normal;
   const rawSeed =
     typeof explicitSeed === 'number'
       ? explicitSeed >>> 0
@@ -1505,6 +1566,41 @@ export function generateRandomTower(
     if (project.items[blueGemId]) treasureItemPool.push(`item:${blueGemId}`);
     if (project.items[potionId]) treasureItemPool.push(`item:${potionId}`);
 
+    // Per-floor hero stat-item budgets (controlled by difficulty: normal vs hard)
+    const floorRedGemCap =
+      diffProfile.redGemBase + (rng() < diffProfile.redGemBonusChance ? 1 : 0);
+    const floorBlueGemCap =
+      diffProfile.blueGemBase + (rng() < diffProfile.blueGemBonusChance ? 1 : 0);
+    const floorPotionCap =
+      diffProfile.potionBase + (rng() < diffProfile.potionBonusChance ? 1 : 0);
+    let redGemsPlaced = 0;
+    let blueGemsPlaced = 0;
+    let potionsPlaced = 0;
+
+    const pickBudgetedTreasureItem = (allowKeyFallback = false): CellId | null => {
+      const avail: { cell: CellId; kind: 'red' | 'blue' | 'potion' }[] = [];
+      if (project.items[redGemId] && redGemsPlaced < floorRedGemCap) {
+        avail.push({ cell: `item:${redGemId}`, kind: 'red' });
+      }
+      if (project.items[blueGemId] && blueGemsPlaced < floorBlueGemCap) {
+        avail.push({ cell: `item:${blueGemId}`, kind: 'blue' });
+      }
+      if (project.items[potionId] && potionsPlaced < floorPotionCap) {
+        avail.push({ cell: `item:${potionId}`, kind: 'potion' });
+      }
+      if (avail.length > 0) {
+        const chosen = pick(rng, avail);
+        if (chosen.kind === 'red') redGemsPlaced++;
+        else if (chosen.kind === 'blue') blueGemsPlaced++;
+        else potionsPlaced++;
+        return chosen.cell;
+      }
+      if (allowKeyFallback && project.items.key_yellow) {
+        return 'item:key_yellow';
+      }
+      return null;
+    };
+
     let yellowDoorsPlaced = 0;
     let blueDoorsPlaced = 0;
     let doorGuardedRooms = 0;
@@ -1631,7 +1727,8 @@ export function generateRandomTower(
         const itemSlots = shuffle(rng, byDist.slice(1, byDist.length - 1));
         for (let i = 0; i < desiredItems && i < itemSlots.length; i++) {
           const itemCell: CellId =
-            treasureItemPool.length > 0 ? pick(rng, treasureItemPool) : 'item:potion_small';
+            pickBudgetedTreasureItem(true) ??
+            (treasureItemPool.length > 0 ? pick(rng, treasureItemPool) : 'item:potion_small');
           const ip = itemSlots[i];
           grid[ip.y][ip.x] = itemCell;
           shopRoomItemCount++;
@@ -1825,15 +1922,34 @@ export function generateRandomTower(
         return;
       }
 
-      const rewardItem: CellId =
-        treasureItemPool.length > 0 ? pick(rng, treasureItemPool) : 'item:potion_small';
+      const rewardItem = pickBudgetedTreasureItem(false);
 
       if (chain.length === 1) {
-        if (rng() < 0.55) {
+        if (rewardItem && rng() < 1 - diffProfile.stubMonsterChance) {
           grid[tip.y][tip.x] = rewardItem;
-        } else {
+        } else if (rng() < diffProfile.stubMonsterChance) {
           const m = pickFloorMonster();
-          grid[tip.y][tip.x] = m ? `monster:${m.id}` : rewardItem;
+          if (m) grid[tip.y][tip.x] = `monster:${m.id}`;
+        } else if (rewardItem) {
+          grid[tip.y][tip.x] = rewardItem;
+        }
+        deadEndCombos.push('monster_item');
+        return;
+      }
+
+      if (!rewardItem) {
+        // 本層屬性寶石與血瓶配額已滿：改依難度配置駐守怪物或少量鑰匙，避免屬性過度膨脹
+        if (rng() < diffProfile.extraDeadEndMonsterChance) {
+          const m = pickFloorMonster();
+          if (m) grid[entrance.y][entrance.x] = `monster:${m.id}`;
+          if (difficulty === 'hard' && chain.length >= 3 && rng() < 0.35) {
+            const m2 = pickFloorMonster();
+            if (m2) grid[tip.y][tip.x] = `monster:${m2.id}`;
+          } else if (rng() < 0.16 && project.items.key_yellow) {
+            grid[tip.y][tip.x] = 'item:key_yellow';
+          }
+        } else if (rng() < 0.14 && project.items.key_yellow) {
+          grid[tip.y][tip.x] = 'item:key_yellow';
         }
         deadEndCombos.push('monster_item');
         return;
@@ -1942,8 +2058,8 @@ export function generateRandomTower(
       }
     }
 
-    // 8. Rule 1: Main Corridor Monster Spawn (~10% clear pass with 0 monsters, ~90% with 1-3 monsters)
-    const corridorClearPass = !stairInDeadEndUsed && rng() < 0.1;
+    // 8. Rule 1: Main Corridor Monster Spawn (scaled by difficulty)
+    const corridorClearPass = !stairInDeadEndUsed && rng() < diffProfile.corridorClearPassChance;
     let corridorMonsterCount = 0;
 
     if (!corridorClearPass && floorMonsterPool.length > 0) {
@@ -1954,10 +2070,14 @@ export function generateRandomTower(
           manhattan(p, downStairTile) >= 2 &&
           (!upStairTile || manhattan(p, upStairTile) >= 2),
       );
+      const maxByLen = Math.max(
+        diffProfile.corridorMonsterMin,
+        Math.floor(corridorCandidates.length / (difficulty === 'hard' ? 3 : 4)),
+      );
       const targetCorridorMonsters = randInt(
         rng,
-        1,
-        Math.min(3, Math.max(1, Math.floor(corridorCandidates.length / 4))),
+        diffProfile.corridorMonsterMin,
+        Math.min(diffProfile.corridorMonsterMax, maxByLen),
       );
       const placedCorridorMonsters: GridPos[] = [];
 
@@ -2129,38 +2249,41 @@ export function generateRandomTower(
       if (placed) equipmentRoomItemId = equipItemId;
     }
 
-    // 14. Place Zone-Scaled Gems & Potions
-    const gemPairs = w >= 15 ? 2 : 1;
-    for (let i = 0; i < gemPairs; i++) {
-      if (project.items[redGemId]) {
+    // 14. Top up remaining Zone-Scaled Gems & Potions up to this floor's difficulty budget
+    while (redGemsPlaced < floorRedGemCap && project.items[redGemId]) {
+      const placed =
         placeOnCandidates(shuffledLockedRoom, `item:${redGemId}`) ??
-          placeOnCandidates(shuffledRoomInterior, `item:${redGemId}`) ??
-          placeOnCandidates(shuffledAllOpen, `item:${redGemId}`);
-      }
-      if (project.items[blueGemId]) {
+        placeOnCandidates(shuffledRoomInterior, `item:${redGemId}`) ??
+        placeOnCandidates(shuffledAllOpen, `item:${redGemId}`);
+      if (!placed) break;
+      redGemsPlaced++;
+    }
+    while (blueGemsPlaced < floorBlueGemCap && project.items[blueGemId]) {
+      const placed =
         placeOnCandidates(shuffledLockedRoom, `item:${blueGemId}`) ??
-          placeOnCandidates(shuffledRoomInterior, `item:${blueGemId}`) ??
-          placeOnCandidates(shuffledAllOpen, `item:${blueGemId}`);
-      }
+        placeOnCandidates(shuffledRoomInterior, `item:${blueGemId}`) ??
+        placeOnCandidates(shuffledAllOpen, `item:${blueGemId}`);
+      if (!placed) break;
+      blueGemsPlaced++;
     }
 
     const yellowGemId =
       fNum >= 26 && project.items.gem_yellow_large ? 'gem_yellow_large' : 'gem_yellow';
-    if (project.items[yellowGemId]) {
+    if (project.items[yellowGemId] && rng() < diffProfile.yellowGemChance) {
       placeOnCandidates(shuffledLockedRoom, `item:${yellowGemId}`) ??
         placeOnCandidates(shuffledRoomInterior, `item:${yellowGemId}`) ??
         placeOnCandidates(shuffledAllOpen, `item:${yellowGemId}`);
     }
 
-    const potionCount = w >= 15 ? randInt(rng, 2, 3) : randInt(rng, 1, 2);
-    for (let i = 0; i < potionCount; i++) {
-      if (project.items[potionId]) {
+    while (potionsPlaced < floorPotionCap && project.items[potionId]) {
+      const placed =
         placeOnCandidates(shuffledRoomInterior, `item:${potionId}`) ??
-          placeOnCandidates(shuffledAllOpen, `item:${potionId}`);
-      }
+        placeOnCandidates(shuffledAllOpen, `item:${potionId}`);
+      if (!placed) break;
+      potionsPlaced++;
     }
 
-    // 15. Populate non-Shop, non-Equipment Small Rooms with Monsters
+    // 15. Populate non-Shop, non-Equipment Small Rooms with Monsters (scaled by difficulty)
     for (const room of shuffledRooms) {
       if (room.id === shopRoomId || room.id === equipRoomId) continue;
       const openInRoom = shuffle(
@@ -2170,7 +2293,11 @@ export function generateRandomTower(
       if (openInRoom.length === 0) continue;
 
       const desiredRoomMonsters =
-        room.shape === '3x3' ? randInt(rng, 1, 2) : rng() < 0.72 ? 1 : 0;
+        room.shape === '3x3'
+          ? randInt(rng, diffProfile.largeRoomMonsterMin, diffProfile.largeRoomMonsterMax)
+          : rng() < diffProfile.smallRoomMonsterChance
+            ? 1
+            : 0;
       for (let i = 0; i < desiredRoomMonsters && i < openInRoom.length; i++) {
         const m = pickFloorMonster();
         if (!m) break;
@@ -2182,12 +2309,8 @@ export function generateRandomTower(
       const hasAnyContent = room.interiorCells.some((p) => grid[p.y][p.x] !== 'floor');
       if (!hasAnyContent && openInRoom.length > 0) {
         const pos = openInRoom[0];
-        if (rng() < 0.55 && project.items[potionId]) {
-          grid[pos.y][pos.x] = `item:${potionId}`;
-        } else {
-          const m = pickFloorMonster();
-          if (m) grid[pos.y][pos.x] = `monster:${m.id}`;
-        }
+        const m = pickFloorMonster();
+        if (m) grid[pos.y][pos.x] = `monster:${m.id}`;
         reserved.add(keyOf(pos));
       }
     }
@@ -2236,6 +2359,7 @@ export function generateRandomTower(
 
   return {
     runSeed,
+    difficulty,
     floorGrids,
     floorStairs,
     floorMeta,

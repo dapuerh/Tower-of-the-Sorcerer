@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import type { GameDifficulty } from '../../types/schema';
 
 interface SeedBadgeProps {
   runSeed: string;
+  difficulty?: GameDifficulty;
   compact?: boolean;
 }
 
@@ -32,7 +34,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function SeedBadge({ runSeed, compact = false }: SeedBadgeProps) {
+export function SeedBadge({ runSeed, difficulty = 'normal', compact = false }: SeedBadgeProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -55,6 +57,8 @@ export function SeedBadge({ runSeed, compact = false }: SeedBadgeProps) {
     }
   };
 
+  const isHard = difficulty === 'hard';
+
   return (
     <div
       id="hud-random-seed"
@@ -63,6 +67,16 @@ export function SeedBadge({ runSeed, compact = false }: SeedBadgeProps) {
       }`}
     >
       <div className="flex min-w-0 items-center gap-1">
+        <span
+          id="hud-difficulty-badge"
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+            isHard
+              ? 'bg-[#e05353]/20 text-[#f79494]'
+              : 'bg-[#44b878]/20 text-[#7fe3ab]'
+          }`}
+        >
+          {isHard ? '困難' : '一般'}
+        </span>
         <span className={`shrink-0 text-[#9ec4f0] ${compact ? 'hidden sm:inline' : ''}`}>
           生成碼
         </span>

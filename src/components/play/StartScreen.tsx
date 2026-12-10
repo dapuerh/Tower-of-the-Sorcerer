@@ -1,22 +1,43 @@
 import { useState, type FormEvent } from 'react';
 import {
   Download,
+  Flame,
   Hash,
   LogOut,
   Play,
   Power,
   RotateCcw,
+  Shield,
   Shuffle,
   Sparkles,
   X,
 } from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
 import { SpritePreview } from '../common/SpritePreview';
+import type { GameDifficulty } from '../../types/schema';
+
+const DIFFICULTY_META: Record<
+  GameDifficulty,
+  { label: string; tagline: string; detail: string }
+> = {
+  normal: {
+    label: '一般',
+    tagline: '標準探索節奏',
+    detail: '怪物配置適中，每層寶石與藥水補給充裕，適合完整體驗攻略與路線規劃。',
+  },
+  hard: {
+    label: '困難',
+    tagline: '高壓戰術挑戰',
+    detail: '每層怪物大幅增加（約 +40% 以上），攻防寶石與藥水補給縮減，須精算戰鬥路線與商店成長。',
+  },
+};
 
 export function StartScreen() {
   const project = useTowerStore((s) => s.project);
   const playScreen = useTowerStore((s) => s.playScreen);
   const saveSlots = useTowerStore((s) => s.saveSlots);
+  const selectedDifficulty = useTowerStore((s) => s.selectedDifficulty);
+  const setSelectedDifficulty = useTowerStore((s) => s.setSelectedDifficulty);
   const startNewGame = useTowerStore((s) => s.startNewGame);
   const startGameWithSeed = useTowerStore((s) => s.startGameWithSeed);
   const returnToTitle = useTowerStore((s) => s.returnToTitle);
@@ -33,7 +54,7 @@ export function StartScreen() {
 
   const handleSeedSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const ok = startGameWithSeed(seedInput);
+    const ok = startGameWithSeed(seedInput, selectedDifficulty);
     if (!ok) {
       setSeedError('請輸入有效的隨機生成碼（例如 RND-91B4DD 或任意自訂文字）。');
       return;
@@ -80,7 +101,7 @@ export function StartScreen() {
       id="start-screen"
       className="mx-auto flex min-h-[560px] w-full max-w-[560px] items-center justify-center py-6"
     >
-      <div className="rpg-panel-brass relative flex w-full flex-col items-center gap-6 overflow-hidden rounded-xl px-7 py-9 text-center shadow-2xl">
+      <div className="rpg-panel-brass relative flex w-full flex-col items-center gap-5 overflow-hidden rounded-xl px-7 py-8 text-center shadow-2xl">
         {/* Subtle radial atmospheric glow */}
         <div
           aria-hidden="true"
@@ -138,16 +159,68 @@ export function StartScreen() {
           </span>
         </div>
 
+        {/* Difficulty Selector */}
+        <div
+          id="difficulty-selector"
+          className="relative flex w-full max-w-[340px] flex-col gap-2 rounded-lg border border-[#323b4d] bg-[#10141d]/90 p-3"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#b8c2d6]">
+            <span>選擇難度</span>
+            <span
+              className={
+                selectedDifficulty === 'hard'
+                  ? 'text-[#f89b9b]'
+                  : 'text-[#8ee6b3]'
+              }
+            >
+              {DIFFICULTY_META[selectedDifficulty].tagline}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              id="btn-difficulty-normal"
+              type="button"
+              onClick={() => setSelectedDifficulty('normal')}
+              aria-pressed={selectedDifficulty === 'normal'}
+              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-bold tracking-wider transition-all ${
+                selectedDifficulty === 'normal'
+                  ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0] shadow-[0_0_12px_rgba(75,168,119,0.28)]'
+                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#46526b] hover:text-[#dce3f0]'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              一般
+            </button>
+            <button
+              id="btn-difficulty-hard"
+              type="button"
+              onClick={() => setSelectedDifficulty('hard')}
+              aria-pressed={selectedDifficulty === 'hard'}
+              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-bold tracking-wider transition-all ${
+                selectedDifficulty === 'hard'
+                  ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0] shadow-[0_0_12px_rgba(196,84,84,0.3)]'
+                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#5e3a40] hover:text-[#f0c7c7]'
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5" />
+              困難
+            </button>
+          </div>
+          <p className="text-left text-[11px] leading-relaxed text-[#9ca7bc]">
+            {DIFFICULTY_META[selectedDifficulty].detail}
+          </p>
+        </div>
+
         {/* Main Menu Action Buttons */}
-        <div className="relative flex w-full max-w-[300px] flex-col gap-3 pt-1">
+        <div className="relative flex w-full max-w-[300px] flex-col gap-2.5">
           <button
             id="btn-title-start"
             type="button"
-            onClick={startNewGame}
+            onClick={() => startNewGame(selectedDifficulty)}
             className="rpg-btn-gold flex w-full items-center justify-center gap-2.5 rounded-lg px-5 py-3 text-sm font-bold tracking-wider shadow-lg transition-transform active:scale-[0.98]"
           >
             <Play className="h-4 w-4 fill-current" />
-            開始遊戲
+            開始遊戲（{DIFFICULTY_META[selectedDifficulty].label}）
           </button>
 
           <button
@@ -225,8 +298,36 @@ export function StartScreen() {
 
             <form onSubmit={handleSeedSubmit} className="mt-4 flex flex-col gap-3">
               <p className="text-xs leading-relaxed text-[#a8b2c4]">
-                輸入先前複製的生成碼（例如 <span className="font-mono-num text-[#f2ca74]">RND-91B4DD</span> 或 6 位十六進位碼），即可載入完全相同的魔塔佈局。
+                輸入先前複製的生成碼（例如 <span className="font-mono-num text-[#f2ca74]">RND-91B4DD</span> 或 6 位十六進位碼），即可依目前選擇的難度載入對應的魔塔佈局。
               </p>
+
+              <div className="flex items-center justify-between rounded border border-[#2f384a] bg-[#121620] px-2.5 py-2">
+                <span className="text-[11px] text-[#98a1b2]">套用難度</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDifficulty('normal')}
+                    className={`rounded border px-2.5 py-0.5 text-[11px] font-bold ${
+                      selectedDifficulty === 'normal'
+                        ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0]'
+                        : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'
+                    }`}
+                  >
+                    一般
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDifficulty('hard')}
+                    className={`rounded border px-2.5 py-0.5 text-[11px] font-bold ${
+                      selectedDifficulty === 'hard'
+                        ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0]'
+                        : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'
+                    }`}
+                  >
+                    困難
+                  </button>
+                </div>
+              </div>
 
               <input
                 id="input-seed-code"

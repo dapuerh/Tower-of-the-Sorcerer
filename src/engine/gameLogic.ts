@@ -5,6 +5,7 @@ import type {
   FloatingEffect,
   FloorDef,
   FloorStairPositions,
+  GameDifficulty,
   GameRuntimeState,
   GridPos,
   HeroStats,
@@ -94,8 +95,10 @@ export function createInitialRuntime(
     tools?: { monsterBook: boolean; teleporter: boolean };
     useFixedMaps?: boolean;
     seed?: number;
+    difficulty?: GameDifficulty;
   },
 ): GameRuntimeState {
+  const difficulty: GameDifficulty = overrides?.difficulty ?? 'normal';
   const shouldRandomize =
     Boolean(project.config.randomMode) &&
     !overrides?.useFixedMaps &&
@@ -106,7 +109,7 @@ export function createInitialRuntime(
   let runSeed: string | null = null;
 
   if (shouldRandomize) {
-    const generated = generateRandomTower(project, overrides?.seed);
+    const generated = generateRandomTower(project, overrides?.seed, difficulty);
     floorGrids = generated.floorGrids;
     floorStairs = generated.floorStairs;
     runSeed = generated.runSeed;
@@ -160,6 +163,8 @@ export function createInitialRuntime(
     teleporter: Boolean(overrides?.isTestSession),
   };
 
+  const diffLabel = difficulty === 'hard' ? '困難' : '一般';
+
   return {
     hero: {
       ...heroStats,
@@ -173,6 +178,7 @@ export function createInitialRuntime(
     floorGrids,
     floorStairs,
     runSeed,
+    difficulty,
     shopPurchases: 0,
     status: 'playing',
     endingType: undefined,
@@ -183,7 +189,7 @@ export function createInitialRuntime(
     lastMessage: overrides?.isTestSession
       ? nextMsg(`已進入第 ${targetFloor} 層快速測試模式`, 'info')
       : runSeed
-        ? nextMsg(`已生成全新隨機魔塔（${runSeed}），正位於 ${targetFloor}F ${floorDef?.name ?? ''}。`, 'info')
+        ? nextMsg(`已生成【${diffLabel}難度】隨機魔塔（${runSeed}），正位於 ${targetFloor}F ${floorDef?.name ?? ''}。`, 'info')
         : nextMsg(`踏入 ${floorDef?.name ?? `第 ${targetFloor} 層`}，尋找通往塔頂的道路。`, 'info'),
     defeatedCount: 0,
   };
