@@ -3,7 +3,7 @@
   "meta": {
     "title": "終焉魔塔（15×15 · 53 層完整版）",
     "description": "共 53 層（-1F 隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、51F 固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
-    "updatedAt": "2026-12-10T15:59:48.216Z"
+    "updatedAt": "2026-12-10T16:21:36.383Z"
   },
   "config": {
     "gridWidth": 15,
@@ -56,358 +56,6 @@
       ]
     },
     "randomMode": true
-  },
-  "gates": {
-    "gate_iron": {
-      "id": "gate_iron",
-      "name": "鐵門閘",
-      "spriteKey": "gate_iron",
-      "description": "需擊敗至少 5 隻怪物（defeatedCount ≥ 5）才會自動打開",
-      "condition": {
-        "kind": "var_gte",
-        "variable": "defeatedCount",
-        "minValue": 5
-      }
-    },
-    "iron_boss51": {
-      "id": "iron_boss51",
-      "name": "魔王殿鐵門閘",
-      "spriteKey": "gate_iron",
-      "description": "需先打敗 51F 駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開",
-      "condition": {
-        "kind": "defeat_monsters",
-        "monsterIds": [
-          "mini_boss_fire",
-          "mini_boss_ice"
-        ],
-        "floorNumber": 51
-      }
-    },
-    "iron_dungeon_entry": {
-      "id": "iron_dungeon_entry",
-      "name": "隱藏地牢鐵門閘",
-      "spriteKey": "gate_iron",
-      "description": "需救出 25F 的神秘賢者並打倒 51F 終焉魔王後才會自動打開",
-      "condition": {
-        "kind": "all",
-        "conditions": [
-          {
-            "kind": "flag_equals",
-            "flag": "saved_npc_25",
-            "value": true
-          },
-          {
-            "kind": "flag_equals",
-            "flag": "defeated_boss_51",
-            "value": true
-          }
-        ]
-      }
-    }
-  },
-  "npcs": {
-    "sage_25": {
-      "id": "sage_25",
-      "name": "神秘賢者",
-      "spriteKey": "npc_prisoner",
-      "dialogue": "感謝你救出我！記住：打倒 51F 的【終焉魔王】後，0F 地面層東側通往隱藏地牢（-1F）的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！",
-      "flagToSet": "saved_npc_25",
-      "disappearAfterTalk": true
-    },
-    "jack": {
-      "id": "jack",
-      "name": "傑克",
-      "spriteKey": "npc_jack",
-      "dialogue": "傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒 51F 黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（-1F）的隱藏樓梯喔！」",
-      "flagToSet": "met_npc_jack",
-      "disappearAfterTalk": false
-    }
-  },
-  "items": {
-    "key_yellow": {
-      "id": "key_yellow",
-      "name": "黃鑰匙",
-      "category": "key",
-      "effect": {
-        "keyColor": "yellow",
-        "keyAmount": 1
-      },
-      "color": "#f0c239",
-      "spriteKey": "key_yellow",
-      "description": "可開啟一扇黃門"
-    },
-    "key_blue": {
-      "id": "key_blue",
-      "name": "藍鑰匙",
-      "category": "key",
-      "effect": {
-        "keyColor": "blue",
-        "keyAmount": 1
-      },
-      "color": "#4c9ef0",
-      "spriteKey": "key_blue",
-      "description": "可開啟一扇藍門"
-    },
-    "key_red": {
-      "id": "key_red",
-      "name": "紅鑰匙",
-      "category": "key",
-      "effect": {
-        "keyColor": "red",
-        "keyAmount": 1
-      },
-      "color": "#e05252",
-      "spriteKey": "key_red",
-      "description": "可開啟一扇紅門"
-    },
-    "potion_small": {
-      "id": "potion_small",
-      "name": "小血瓶",
-      "category": "potion",
-      "effect": {
-        "hp": 200
-      },
-      "color": "#e35b6a",
-      "spriteKey": "potion_small",
-      "description": "回復 200 點生命值"
-    },
-    "potion_large": {
-      "id": "potion_large",
-      "name": "大血瓶",
-      "category": "potion",
-      "effect": {
-        "hp": 600
-      },
-      "color": "#4c9ef0",
-      "spriteKey": "potion_large",
-      "description": "回復 600 點生命值"
-    },
-    "potion_elixir": {
-      "id": "potion_elixir",
-      "name": "聖水藥劑",
-      "category": "potion",
-      "effect": {
-        "hp": 1800
-      },
-      "color": "#f0c239",
-      "spriteKey": "potion_elixir",
-      "description": "回復 1800 點生命值"
-    },
-    "antidote": {
-      "id": "antidote",
-      "name": "解毒藥水",
-      "category": "potion",
-      "effect": {
-        "curePoison": true,
-        "hp": 50
-      },
-      "color": "#4cd97b",
-      "spriteKey": "potion_antidote",
-      "description": "解除中毒狀態（任何等級）並回復 50 點生命值"
-    },
-    "gem_red": {
-      "id": "gem_red",
-      "name": "紅寶石",
-      "category": "gem",
-      "effect": {
-        "atk": 3
-      },
-      "color": "#eb4d55",
-      "spriteKey": "gem_red",
-      "description": "永久提升 3 點攻擊力"
-    },
-    "gem_blue": {
-      "id": "gem_blue",
-      "name": "藍寶石",
-      "category": "gem",
-      "effect": {
-        "def": 3
-      },
-      "color": "#3f8cf5",
-      "spriteKey": "gem_blue",
-      "description": "永久提升 3 點防禦力"
-    },
-    "gem_ruby": {
-      "id": "gem_ruby",
-      "name": "巨型紅寶石",
-      "category": "gem",
-      "effect": {
-        "atk": 7
-      },
-      "color": "#ff3b5c",
-      "spriteKey": "gem_ruby",
-      "description": "永久提升 7 點攻擊力"
-    },
-    "gem_sapphire": {
-      "id": "gem_sapphire",
-      "name": "巨型藍寶石",
-      "category": "gem",
-      "effect": {
-        "def": 7
-      },
-      "color": "#3da8ff",
-      "spriteKey": "gem_sapphire",
-      "description": "永久提升 7 點防禦力"
-    },
-    "gem_yellow": {
-      "id": "gem_yellow",
-      "name": "黃寶石",
-      "category": "gem",
-      "effect": {
-        "critDamage": 1
-      },
-      "color": "#f5c536",
-      "spriteKey": "gem_yellow",
-      "description": "永久提升 1% 暴擊傷害（上限 500%）"
-    },
-    "gem_yellow_large": {
-      "id": "gem_yellow_large",
-      "name": "大黃寶石",
-      "category": "gem",
-      "effect": {
-        "critDamage": 2
-      },
-      "color": "#ffca28",
-      "spriteKey": "gem_yellow_large",
-      "description": "永久提升 2% 暴擊傷害（上限 500%）"
-    },
-    "sword_iron": {
-      "id": "sword_iron",
-      "name": "精鍛鐵劍",
-      "category": "equipment",
-      "effect": {
-        "atk": 12,
-        "critRate": 5
-      },
-      "color": "#d9dee8",
-      "spriteKey": "sword_iron",
-      "description": "裝備後永久提升 12 點攻擊力、暴擊率 +5%"
-    },
-    "shield_iron": {
-      "id": "shield_iron",
-      "name": "騎士鐵盾",
-      "category": "equipment",
-      "effect": {
-        "def": 12
-      },
-      "color": "#9db5d1",
-      "spriteKey": "shield_iron",
-      "description": "裝備後永久提升 12 點防禦力"
-    },
-    "sword_steel": {
-      "id": "sword_steel",
-      "name": "精鋼長劍",
-      "category": "equipment",
-      "effect": {
-        "atk": 24,
-        "critRate": 5
-      },
-      "color": "#b5d4f5",
-      "spriteKey": "sword_steel",
-      "description": "裝備後永久提升 24 點攻擊力、暴擊率 +5%"
-    },
-    "shield_steel": {
-      "id": "shield_steel",
-      "name": "鋼鐵大盾",
-      "category": "equipment",
-      "effect": {
-        "def": 24
-      },
-      "color": "#88b6e8",
-      "spriteKey": "shield_steel",
-      "description": "裝備後永久提升 24 點防禦力"
-    },
-    "sword_knight": {
-      "id": "sword_knight",
-      "name": "騎士聖劍",
-      "category": "equipment",
-      "effect": {
-        "atk": 45,
-        "critRate": 5
-      },
-      "color": "#ffe49e",
-      "spriteKey": "sword_knight",
-      "description": "裝備後永久提升 45 點攻擊力、暴擊率 +5%"
-    },
-    "shield_knight": {
-      "id": "shield_knight",
-      "name": "聖銀巨盾",
-      "category": "equipment",
-      "effect": {
-        "def": 45
-      },
-      "color": "#f0c239",
-      "spriteKey": "shield_knight",
-      "description": "裝備後永久提升 45 點防禦力"
-    },
-    "sword_sacred": {
-      "id": "sword_sacred",
-      "name": "神聖屠龍劍",
-      "category": "equipment",
-      "effect": {
-        "atk": 85,
-        "critRate": 5
-      },
-      "color": "#7ce8ff",
-      "spriteKey": "sword_sacred",
-      "description": "傳說之劍，永久提升 85 點攻擊力、暴擊率 +5%"
-    },
-    "shield_sacred": {
-      "id": "shield_sacred",
-      "name": "神聖龍鱗盾",
-      "category": "equipment",
-      "effect": {
-        "def": 85
-      },
-      "color": "#4cc9f0",
-      "spriteKey": "shield_sacred",
-      "description": "傳說之盾，永久提升 85 點防禦力"
-    },
-    "sword_abyss": {
-      "id": "sword_abyss",
-      "name": "虛空審判劍",
-      "category": "equipment",
-      "effect": {
-        "atk": 150,
-        "critRate": 5
-      },
-      "color": "#e879f9",
-      "spriteKey": "sword_abyss",
-      "description": "終極神兵，永久提升 150 點攻擊力、暴擊率 +5%"
-    },
-    "shield_abyss": {
-      "id": "shield_abyss",
-      "name": "虛空聖光盾",
-      "category": "equipment",
-      "effect": {
-        "def": 150
-      },
-      "color": "#a855f7",
-      "spriteKey": "shield_abyss",
-      "description": "終極聖盾，永久提升 150 點防禦力"
-    },
-    "tool_book": {
-      "id": "tool_book",
-      "name": "怪物圖鑑",
-      "category": "special",
-      "effect": {
-        "unlockTool": "monster_book"
-      },
-      "color": "#f2ca74",
-      "spriteKey": "tool_book",
-      "description": "取得後即可開啟【圖鑑】查看當前樓層怪物數值與預估損血"
-    },
-    "tool_teleporter": {
-      "id": "tool_teleporter",
-      "name": "樓層傳送器",
-      "category": "special",
-      "effect": {
-        "unlockTool": "teleporter"
-      },
-      "color": "#4cc9f0",
-      "spriteKey": "tool_teleporter",
-      "description": "取得後即可使用【傳送】快速穿梭至已到訪過的樓層"
-    }
   },
   "monsters": {
     "slime_green": {
@@ -1267,6 +915,358 @@
         "ferocious"
       ],
       "isBoss": true
+    }
+  },
+  "items": {
+    "key_yellow": {
+      "id": "key_yellow",
+      "name": "黃鑰匙",
+      "category": "key",
+      "effect": {
+        "keyColor": "yellow",
+        "keyAmount": 1
+      },
+      "color": "#f0c239",
+      "spriteKey": "key_yellow",
+      "description": "可開啟一扇黃門"
+    },
+    "key_blue": {
+      "id": "key_blue",
+      "name": "藍鑰匙",
+      "category": "key",
+      "effect": {
+        "keyColor": "blue",
+        "keyAmount": 1
+      },
+      "color": "#4c9ef0",
+      "spriteKey": "key_blue",
+      "description": "可開啟一扇藍門"
+    },
+    "key_red": {
+      "id": "key_red",
+      "name": "紅鑰匙",
+      "category": "key",
+      "effect": {
+        "keyColor": "red",
+        "keyAmount": 1
+      },
+      "color": "#e05252",
+      "spriteKey": "key_red",
+      "description": "可開啟一扇紅門"
+    },
+    "potion_small": {
+      "id": "potion_small",
+      "name": "小血瓶",
+      "category": "potion",
+      "effect": {
+        "hp": 200
+      },
+      "color": "#e35b6a",
+      "spriteKey": "potion_small",
+      "description": "回復 200 點生命值"
+    },
+    "potion_large": {
+      "id": "potion_large",
+      "name": "大血瓶",
+      "category": "potion",
+      "effect": {
+        "hp": 600
+      },
+      "color": "#4c9ef0",
+      "spriteKey": "potion_large",
+      "description": "回復 600 點生命值"
+    },
+    "potion_elixir": {
+      "id": "potion_elixir",
+      "name": "聖水藥劑",
+      "category": "potion",
+      "effect": {
+        "hp": 1800
+      },
+      "color": "#f0c239",
+      "spriteKey": "potion_elixir",
+      "description": "回復 1800 點生命值"
+    },
+    "antidote": {
+      "id": "antidote",
+      "name": "解毒藥水",
+      "category": "potion",
+      "effect": {
+        "curePoison": true,
+        "hp": 50
+      },
+      "color": "#4cd97b",
+      "spriteKey": "potion_antidote",
+      "description": "解除中毒狀態（任何等級）並回復 50 點生命值"
+    },
+    "gem_red": {
+      "id": "gem_red",
+      "name": "紅寶石",
+      "category": "gem",
+      "effect": {
+        "atk": 2
+      },
+      "color": "#eb4d55",
+      "spriteKey": "gem_red",
+      "description": "永久提升 2 點攻擊力"
+    },
+    "gem_blue": {
+      "id": "gem_blue",
+      "name": "藍寶石",
+      "category": "gem",
+      "effect": {
+        "def": 2
+      },
+      "color": "#3f8cf5",
+      "spriteKey": "gem_blue",
+      "description": "永久提升 2 點防禦力"
+    },
+    "gem_ruby": {
+      "id": "gem_ruby",
+      "name": "大紅寶石",
+      "category": "gem",
+      "effect": {
+        "atk": 4
+      },
+      "color": "#ff3b5c",
+      "spriteKey": "gem_ruby",
+      "description": "永久提升4 點攻擊力"
+    },
+    "gem_sapphire": {
+      "id": "gem_sapphire",
+      "name": "大藍寶石",
+      "category": "gem",
+      "effect": {
+        "def": 4
+      },
+      "color": "#3da8ff",
+      "spriteKey": "gem_sapphire",
+      "description": "永久提升 4 點防禦力"
+    },
+    "gem_yellow": {
+      "id": "gem_yellow",
+      "name": "黃寶石",
+      "category": "gem",
+      "effect": {
+        "critDamage": 1
+      },
+      "color": "#f5c536",
+      "spriteKey": "gem_yellow",
+      "description": "永久提升 1% 暴擊傷害（上限 500%）"
+    },
+    "gem_yellow_large": {
+      "id": "gem_yellow_large",
+      "name": "大黃寶石",
+      "category": "gem",
+      "effect": {
+        "critDamage": 2
+      },
+      "color": "#ffca28",
+      "spriteKey": "gem_yellow_large",
+      "description": "永久提升 2% 暴擊傷害（上限 500%）"
+    },
+    "sword_iron": {
+      "id": "sword_iron",
+      "name": "精鍛鐵劍",
+      "category": "equipment",
+      "effect": {
+        "atk": 12,
+        "critRate": 5
+      },
+      "color": "#d9dee8",
+      "spriteKey": "sword_iron",
+      "description": "裝備後永久提升 12 點攻擊力、暴擊率 +5%"
+    },
+    "shield_iron": {
+      "id": "shield_iron",
+      "name": "騎士鐵盾",
+      "category": "equipment",
+      "effect": {
+        "def": 12
+      },
+      "color": "#9db5d1",
+      "spriteKey": "shield_iron",
+      "description": "裝備後永久提升 12 點防禦力"
+    },
+    "sword_steel": {
+      "id": "sword_steel",
+      "name": "精鋼長劍",
+      "category": "equipment",
+      "effect": {
+        "atk": 24,
+        "critRate": 5
+      },
+      "color": "#b5d4f5",
+      "spriteKey": "sword_steel",
+      "description": "裝備後永久提升 24 點攻擊力、暴擊率 +5%"
+    },
+    "shield_steel": {
+      "id": "shield_steel",
+      "name": "鋼鐵大盾",
+      "category": "equipment",
+      "effect": {
+        "def": 24
+      },
+      "color": "#88b6e8",
+      "spriteKey": "shield_steel",
+      "description": "裝備後永久提升 24 點防禦力"
+    },
+    "sword_knight": {
+      "id": "sword_knight",
+      "name": "騎士聖劍",
+      "category": "equipment",
+      "effect": {
+        "atk": 45,
+        "critRate": 5
+      },
+      "color": "#ffe49e",
+      "spriteKey": "sword_knight",
+      "description": "裝備後永久提升 45 點攻擊力、暴擊率 +5%"
+    },
+    "shield_knight": {
+      "id": "shield_knight",
+      "name": "聖銀巨盾",
+      "category": "equipment",
+      "effect": {
+        "def": 45
+      },
+      "color": "#f0c239",
+      "spriteKey": "shield_knight",
+      "description": "裝備後永久提升 45 點防禦力"
+    },
+    "sword_sacred": {
+      "id": "sword_sacred",
+      "name": "虛空審判劍",
+      "category": "equipment",
+      "effect": {
+        "atk": 85,
+        "critRate": 5
+      },
+      "color": "#7ce8ff",
+      "spriteKey": "sword_sacred",
+      "description": "傳說之劍，永久提升 85 點攻擊力、暴擊率 +5%"
+    },
+    "shield_sacred": {
+      "id": "shield_sacred",
+      "name": "虛空聖光盾",
+      "category": "equipment",
+      "effect": {
+        "def": 85
+      },
+      "color": "#4cc9f0",
+      "spriteKey": "shield_sacred",
+      "description": "傳說之盾，永久提升 85 點防禦力"
+    },
+    "sword_abyss": {
+      "id": "sword_abyss",
+      "name": "神聖劍",
+      "category": "equipment",
+      "effect": {
+        "atk": 150,
+        "critRate": 5
+      },
+      "color": "#e879f9",
+      "spriteKey": "sword_abyss",
+      "description": "終極神兵，永久提升 150 點攻擊力、暴擊率 +5%"
+    },
+    "shield_abyss": {
+      "id": "shield_abyss",
+      "name": "神聖盾",
+      "category": "equipment",
+      "effect": {
+        "def": 150
+      },
+      "color": "#a855f7",
+      "spriteKey": "shield_abyss",
+      "description": "終極聖盾，永久提升 150 點防禦力"
+    },
+    "tool_book": {
+      "id": "tool_book",
+      "name": "怪物圖鑑",
+      "category": "special",
+      "effect": {
+        "unlockTool": "monster_book"
+      },
+      "color": "#f2ca74",
+      "spriteKey": "tool_book",
+      "description": "取得後即可開啟【圖鑑】查看當前樓層怪物數值與預估損血"
+    },
+    "tool_teleporter": {
+      "id": "tool_teleporter",
+      "name": "樓層傳送卷軸",
+      "category": "special",
+      "effect": {
+        "unlockTool": "teleporter"
+      },
+      "color": "#4cc9f0",
+      "spriteKey": "tool_teleporter",
+      "description": "取得後即可使用【傳送】快速穿梭至已到訪過的樓層"
+    }
+  },
+  "gates": {
+    "gate_iron": {
+      "id": "gate_iron",
+      "name": "鐵門閘",
+      "spriteKey": "gate_iron",
+      "description": "需擊敗至少 5 隻怪物（defeatedCount ≥ 5）才會自動打開",
+      "condition": {
+        "kind": "var_gte",
+        "variable": "defeatedCount",
+        "minValue": 5
+      }
+    },
+    "iron_boss51": {
+      "id": "iron_boss51",
+      "name": "魔王殿鐵門閘",
+      "spriteKey": "gate_iron",
+      "description": "需先打敗 51F 駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開",
+      "condition": {
+        "kind": "defeat_monsters",
+        "monsterIds": [
+          "mini_boss_fire",
+          "mini_boss_ice"
+        ],
+        "floorNumber": 51
+      }
+    },
+    "iron_dungeon_entry": {
+      "id": "iron_dungeon_entry",
+      "name": "隱藏地牢鐵門閘",
+      "spriteKey": "gate_iron",
+      "description": "需救出 25F 的神秘賢者並打倒 51F 終焉魔王後才會自動打開",
+      "condition": {
+        "kind": "all",
+        "conditions": [
+          {
+            "kind": "flag_equals",
+            "flag": "saved_npc_25",
+            "value": true
+          },
+          {
+            "kind": "flag_equals",
+            "flag": "defeated_boss_51",
+            "value": true
+          }
+        ]
+      }
+    }
+  },
+  "npcs": {
+    "sage_25": {
+      "id": "sage_25",
+      "name": "神秘賢者",
+      "spriteKey": "npc_prisoner",
+      "dialogue": "感謝你救出我！記住：打倒 51F 的【終焉魔王】後，0F 地面層東側通往隱藏地牢（-1F）的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！",
+      "flagToSet": "saved_npc_25",
+      "disappearAfterTalk": true
+    },
+    "jack": {
+      "id": "jack",
+      "name": "傑克",
+      "spriteKey": "npc_jack",
+      "dialogue": "傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒 51F 黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（-1F）的隱藏樓梯喔！」",
+      "flagToSet": "met_npc_jack",
+      "disappearAfterTalk": false
     }
   },
   "floors": [
