@@ -1,3 +1,5 @@
+import type { PendingGithubAsset } from './githubAssetSync';
+
 export type AssetCategory = 'hero' | 'tiles' | 'items' | 'monsters';
 
 export interface AssetEntryMeta {
@@ -233,8 +235,36 @@ function writeLocalOverrides(overrides: Record<string, string>): void {
   }
 }
 
+const PENDING_GITHUB_KEYS_STORAGE_KEY = 'magic_tower_pending_github_keys_v1';
+
+const ASSET_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  ASSET_CATALOG.map((item) => [item.key, item.label]),
+);
+
+function readPendingGithubKeys(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(PENDING_GITHUB_KEYS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writePendingGithubKeys(keys: Iterable<string>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PENDING_GITHUB_KEYS_STORAGE_KEY, JSON.stringify(Array.from(keys)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 class AssetManagerImpl {
   private images = new Map<string, HTMLImageElement | null>();
+  private pendingGithubUploads = new Map<string, PendingGithubAsset>();
   private loaded = false;
   private listeners = new Set<() => void>();
 
@@ -245,6 +275,10 @@ class AssetManagerImpl {
 
   private notify(): void {
     this.listeners.forEach((fn) => fn());
+  }
+
+  private syncPendingKeysStorage(): void {
+    writePendingGithubKeys(this.pendingGithubUploads.keys());
   }
 
   /**
@@ -261,6 +295,7 @@ class AssetManagerImpl {
     }
 
     const localOverrides = readLocalOverrides();
+    const savedPendingKeys = readPendingGithubKeys();
     const entries = Object.entries(customPaths);
 
     const baseUrl = import.meta.env.BASE_URL ?? '/';
@@ -270,7 +305,22 @@ class AssetManagerImpl {
       entries.map(async ([key, relativePath]) => {
         const cleanRel = relativePath.replace(/^\/+/, '');
         const normalizedUrl = `${cleanBase}${cleanRel}`;
-        let img = await loadSingleImage(normalizedUrl);
+        let img: HTMLImageElement | null = null;
+        // 若使用者剛在瀏覽器選擇了尚未推送至 GitHub 的新圖片，優先顯示該新圖
+        if (savedPendingKeys.has(key) && localOverrides[key]) {
+          img = await loadSingleImage(localOverrides[key]);
+          if (img) {
+            this.pendingGithubUploads.set(key, {
+              key,
+              label: ASSET_LABEL_MAP[key] ?? key,
+              relativePath,
+              dataUrl: localOverrides[key],
+            });
+          }
+        }
+        if (!img) {
+          img = await loadSingleImage(normalizedUrl);
+        }
         if (!img && localOverrides[key]) {
           img = await loadSingleImage(localOverrides[key]);
         }
@@ -309,6 +359,7 @@ class AssetManagerImpl {
    * 上傳單張圖片至指定素材鍵值：
    * 1. 優先呼叫 Vite 開發端點直接寫入專案根目錄 assets/images/...
    * 2. 若在純靜態環境無 API，則自動退回存入瀏覽器 LocalStorage 並立即套用
+   * 3. 同時加入「待上傳至 GitHub」佇列，方便點擊「確認上傳並保存至 GitHub」一次同步
    */
   async uploadAsset(
     key: string,
@@ -349,11 +400,18 @@ class AssetManagerImpl {
           return { ok: false, persistedToDisk: true, message: '圖片寫入成功但瀏覽器解碼失敗，請確認為有效 PNG 圖片' };
         }
         this.images.set(key, loadedImg);
+        this.pendingGithubUploads.set(key, {
+          key,
+          label: ASSET_LABEL_MAP[key] ?? key,
+          relativePath,
+          dataUrl,
+        });
+        this.syncPendingKeysStorage();
         this.notify();
         return {
           ok: true,
           persistedToDisk: true,
-          message: `已寫入 ${relativePath} 並即時套用！`,
+          message: `已寫入 ${relativePath} 並加入待同步 GitHub 佇列！`,
         };
       }
 
@@ -366,11 +424,18 @@ class AssetManagerImpl {
       overrides[key] = dataUrl;
       writeLocalOverrides(overrides);
       this.images.set(key, loadedImg);
+      this.pendingGithubUploads.set(key, {
+        key,
+        label: ASSET_LABEL_MAP[key] ?? key,
+        relativePath,
+        dataUrl,
+      });
+      this.syncPendingKeysStorage();
       this.notify();
       return {
         ok: true,
         persistedToDisk: false,
-        message: `已暫存至瀏覽器並即時套用（${relativePath}）`,
+        message: `已套用預覽並加入待上傳 GitHub 佇列（${relativePath}）`,
       };
     } catch (err) {
       return {
@@ -404,9 +469,35 @@ class AssetManagerImpl {
       writeLocalOverrides(overrides);
     }
 
+    this.pendingGithubUploads.delete(key);
+    this.syncPendingKeysStorage();
     this.images.set(key, null);
     this.notify();
     return { ok: true };
+  }
+
+  getPendingGithubUploads(): PendingGithubAsset[] {
+    return Array.from(this.pendingGithubUploads.values());
+  }
+
+  getPendingGithubCount(): number {
+    return this.pendingGithubUploads.size;
+  }
+
+  isPendingGithub(key: string): boolean {
+    return this.pendingGithubUploads.has(key);
+  }
+
+  markGithubSynced(keys?: string[]): void {
+    if (!keys) {
+      this.pendingGithubUploads.clear();
+    } else {
+      for (const k of keys) {
+        this.pendingGithubUploads.delete(k);
+      }
+    }
+    this.syncPendingKeysStorage();
+    this.notify();
   }
 
   /**

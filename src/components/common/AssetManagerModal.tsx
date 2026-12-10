@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, FolderUp, Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  CloudUpload,
+  ExternalLink,
+  FolderUp,
+  Image as ImageIcon,
+  KeyRound,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   ASSET_CATALOG,
   AssetManager,
   type AssetCategory,
   type AssetEntryMeta,
 } from '../../graphics/assetManager';
+import {
+  clearSavedGithubToken,
+  loadGithubSyncConfig,
+  saveGithubSyncConfig,
+  syncAssetsToGithub,
+  type GithubSyncConfig,
+} from '../../graphics/githubAssetSync';
 import { detectTwoFrameSpriteSheet, isAnimatedSpriteKey } from '../../graphics/spriteAnimation';
 import { useTowerStore } from '../../store/useTowerStore';
+import { ConfirmDialog } from './ConfirmDialog';
 import { SpritePreview } from './SpritePreview';
 
 const CATEGORY_TABS: { id: 'all' | AssetCategory; label: string; folderHint?: string }[] = [
@@ -25,9 +44,15 @@ export function AssetManagerModal() {
   const [category, setCategory] = useState<'all' | AssetCategory>('all');
   const [isDragging, setIsDragging] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [isSyncingGithub, setIsSyncingGithub] = useState(false);
+  const [showGithubSettings, setShowGithubSettings] = useState(false);
+  const [confirmGithubSyncOpen, setConfirmGithubSyncOpen] = useState(false);
+  const [githubCfg, setGithubCfg] = useState<GithubSyncConfig>(() => loadGithubSyncConfig());
   const [statusLog, setStatusLog] = useState<{
     tone: 'success' | 'warning' | 'info';
     lines: string[];
+    commitUrl?: string;
+    treeUrl?: string;
   } | null>(null);
   const [, setVersion] = useState(0);
 
@@ -42,10 +67,34 @@ export function AssetManagerModal() {
   if (!isOpen) return null;
 
   const stats = AssetManager.getStats();
+  const pendingAssets = AssetManager.getPendingGithubUploads();
+  const pendingCount = pendingAssets.length;
   const filteredCatalog =
     category === 'all'
       ? ASSET_CATALOG
       : ASSET_CATALOG.filter((item) => item.category === category);
+
+  const targetTreeUrl = `https://github.com/${githubCfg.owner.trim() || 'dapuerh'}/${
+    githubCfg.repo.trim() || 'Tower-of-the-Sorcerer'
+  }/tree/${githubCfg.branch.trim() || 'main'}/assets/images`;
+
+  const updateGithubCfg = (patch: Partial<GithubSyncConfig>) => {
+    setGithubCfg((prev) => {
+      const next = { ...prev, ...patch };
+      saveGithubSyncConfig(next);
+      return next;
+    });
+  };
+
+  const handleClearToken = () => {
+    clearSavedGithubToken();
+    setGithubCfg((prev) => {
+      const next = { ...prev, token: '', rememberToken: false };
+      saveGithubSyncConfig(next);
+      return next;
+    });
+    setStatusLog({ tone: 'info', lines: ['已清除瀏覽器中保存的 GitHub PAT 金鑰。'] });
+  };
 
   const handleBatchFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).filter((f) => f.type.startsWith('image/') || /\.png$/i.test(f.name));
@@ -76,11 +125,12 @@ export function AssetManagerModal() {
     setBusyKey(null);
     const lines: string[] = [];
     if (matched.length > 0) {
-      lines.push(`成功匯入 ${matched.length} 張：${matched.join('、')}`);
+      lines.push(`已選取並套用 ${matched.length} 張：${matched.join('、')}`);
+      lines.push('請點擊上方「確認上傳並保存至 GitHub」將已選圖片推送至倉庫。');
     }
     if (unmatched.length > 0) {
       lines.push(
-        `以下檔名未自動配對，請點選下方對應格位的「上傳替換」指定：${unmatched.join('、')}`,
+        `以下檔名未自動配對，請點選下方對應格位的「上傳」指定：${unmatched.join('、')}`,
       );
     }
     if (failed.length > 0) {
@@ -125,6 +175,74 @@ export function AssetManagerModal() {
     });
   };
 
+  const handleClickConfirmGithub = () => {
+    if (pendingCount === 0) {
+      setStatusLog({
+        tone: 'info',
+        lines: ['目前沒有待上傳的已選圖片。請先上傳或拖曳欲替換的 PNG，再點擊此按鈕保存至 GitHub。'],
+      });
+      return;
+    }
+    if (!githubCfg.token.trim()) {
+      setShowGithubSettings(true);
+      setStatusLog({
+        tone: 'warning',
+        lines: ['請先在下方「GitHub 同步設定」輸入您的 GitHub PAT 金鑰（需具 Contents 寫入權限），再點擊確認上傳。'],
+      });
+      return;
+    }
+    setConfirmGithubSyncOpen(true);
+  };
+
+  const executeGithubSync = async () => {
+    setConfirmGithubSyncOpen(false);
+    const snapshot = AssetManager.getPendingGithubUploads();
+    if (snapshot.length === 0) return;
+
+    setIsSyncingGithub(true);
+    setStatusLog({
+      tone: 'info',
+      lines: [`準備將 ${snapshot.length} 張圖片上傳至 ${githubCfg.owner}/${githubCfg.repo} (${githubCfg.branch})…`],
+    });
+
+    const result = await syncAssetsToGithub(githubCfg, snapshot, (progressMsg) => {
+      setStatusLog({
+        tone: 'info',
+        lines: [progressMsg],
+      });
+    });
+
+    setIsSyncingGithub(false);
+
+    if (result.ok) {
+      AssetManager.markGithubSynced(snapshot.map((a) => a.key));
+      setStatusLog({
+        tone: 'success',
+        lines: [
+          result.message,
+          `已寫入路徑：${(result.uploadedPaths ?? []).join('、')}`,
+        ],
+        commitUrl: result.commitUrl,
+        treeUrl: result.treeUrl,
+      });
+    } else {
+      setShowGithubSettings(true);
+      setStatusLog({
+        tone: 'warning',
+        lines: [result.message],
+      });
+    }
+  };
+
+  const pendingPathPreview = pendingAssets
+    .slice(0, 6)
+    .map((a) => `• ${a.relativePath}`)
+    .join('\n');
+  const confirmDetail =
+    pendingAssets.length > 6
+      ? `${pendingPathPreview}\n…其餘尚有 ${pendingAssets.length - 6} 個檔案`
+      : pendingPathPreview;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
       <div
@@ -142,7 +260,8 @@ export function AssetManagerModal() {
                 外部圖片素材管理（已套用 {stats.loadedCount} / {stats.totalCount}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                上傳的 PNG 會直接存進專案 <code className="text-[#d8a94b]">assets/images/</code> 並即時更新畫面；未上傳則自動顯示內建像素圖
+                選取 PNG 會即時預覽套用；點擊「確認上傳並保存至 GitHub」即可直接推送至{' '}
+                <code className="text-[#d8a94b]">assets/images/</code> 對應目錄並觸發網站自動更新
               </p>
             </div>
           </div>
@@ -154,6 +273,156 @@ export function AssetManagerModal() {
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* GitHub Sync Bar */}
+        <div
+          id="github-sync-bar"
+          className="mt-3 rounded-lg border border-[#3a475f] bg-[#131823] px-3.5 py-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+              <a
+                href={targetTreeUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold text-[#7cc4ff] hover:underline"
+                title={targetTreeUrl}
+              >
+                <span>
+                  {githubCfg.owner}/{githubCfg.repo} ({githubCfg.branch} → assets/images/)
+                </span>
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+              <span
+                id="github-pending-count-badge"
+                className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-bold ${
+                  pendingCount > 0
+                    ? 'bg-[#d8a94b]/20 text-[#f2ca74]'
+                    : 'bg-[#232a38] text-[#8d96a8]'
+                }`}
+              >
+                待上傳至 GitHub：{pendingCount} 張
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                id="btn-toggle-github-settings"
+                type="button"
+                onClick={() => setShowGithubSettings((v) => !v)}
+                className={`rpg-btn flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold ${
+                  githubCfg.token.trim() ? 'text-[#7fe3ab]' : 'text-[#f2ca74]'
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                {githubCfg.token.trim() ? 'GitHub 金鑰已設' : '設定 GitHub 金鑰'}
+              </button>
+
+              <button
+                id="btn-confirm-upload-github"
+                type="button"
+                disabled={isSyncingGithub || busyKey !== null}
+                onClick={handleClickConfirmGithub}
+                className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
+                  pendingCount > 0
+                    ? 'rpg-btn-gold'
+                    : 'border border-[#364156] bg-[#1c2331] text-[#8d96a8] hover:border-[#4b5973] hover:text-[#cbd3e1]'
+                }`}
+              >
+                <CloudUpload className="h-3.5 w-3.5" />
+                {isSyncingGithub
+                  ? '上傳至 GitHub 中…'
+                  : pendingCount > 0
+                    ? `確認上傳並保存至 GitHub（${pendingCount}）`
+                    : '確認上傳並保存至 GitHub'}
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible GitHub PAT & Repo Config */}
+          {showGithubSettings && (
+            <div
+              id="github-sync-settings"
+              className="mt-3 grid grid-cols-1 gap-2.5 border-t border-[#293244] pt-3 sm:grid-cols-12"
+            >
+              <div className="sm:col-span-6">
+                <label className="mb-1 block text-[11px] font-semibold text-[#c8d0de]">
+                  GitHub PAT 金鑰（需具 <code className="text-[#f2ca74]">repo</code> 或{' '}
+                  <code className="text-[#f2ca74]">Contents: Read &amp; write</code> 權限）
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="input-github-pat"
+                    type="password"
+                    autoComplete="off"
+                    value={githubCfg.token}
+                    onChange={(e) => updateGithubCfg({ token: e.target.value })}
+                    placeholder="貼上 ghp_... 或 github_pat_..."
+                    className="rpg-inset font-mono-num w-full rounded px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                  />
+                  {githubCfg.token && (
+                    <button
+                      id="btn-clear-github-pat"
+                      type="button"
+                      onClick={handleClearToken}
+                      title="清除已存金鑰"
+                      className="rpg-btn shrink-0 rounded px-2 py-1.5 text-[#f58484]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#98a1b2]">
+                  <input
+                    id="checkbox-remember-github-pat"
+                    type="checkbox"
+                    checked={githubCfg.rememberToken}
+                    onChange={(e) => updateGithubCfg({ rememberToken: e.target.checked })}
+                    className="accent-[#d8a94b]"
+                  />
+                  記住於此瀏覽器（未勾選則僅存本次分頁，關閉即清除）
+                </label>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-semibold text-[#c8d0de]">Owner</label>
+                <input
+                  id="input-github-owner"
+                  type="text"
+                  value={githubCfg.owner}
+                  onChange={(e) => updateGithubCfg({ owner: e.target.value })}
+                  className="rpg-inset font-mono-num w-full rounded px-2 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-[11px] font-semibold text-[#c8d0de]">Repo</label>
+                <input
+                  id="input-github-repo"
+                  type="text"
+                  value={githubCfg.repo}
+                  onChange={(e) => updateGithubCfg({ repo: e.target.value })}
+                  className="rpg-inset font-mono-num w-full rounded px-2 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                />
+              </div>
+
+              <div className="sm:col-span-1">
+                <label className="mb-1 block text-[11px] font-semibold text-[#c8d0de]">Branch</label>
+                <input
+                  id="input-github-branch"
+                  type="text"
+                  value={githubCfg.branch}
+                  onChange={(e) => updateGithubCfg({ branch: e.target.value })}
+                  className="rpg-inset font-mono-num w-full rounded px-2 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                />
+              </div>
+
+              <div className="text-[11px] text-[#8d96a8] sm:col-span-12">
+                安全提示：金鑰僅存放於您的本機瀏覽器並直接透過 HTTPS 呼叫 GitHub 官方 API，絕不會寫入程式碼或傳送到第三方伺服器。
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Hidden file inputs */}
@@ -195,13 +464,13 @@ export function AssetManagerModal() {
               void handleBatchFiles(e.dataTransfer.files);
             }
           }}
-          className={`mt-4 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-4 py-4 text-center transition-colors ${
+          className={`mt-3 flex flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-3 text-center transition-colors ${
             isDragging
               ? 'border-[#f2ca74] bg-[#d8a94b]/15'
               : 'border-[#39455c] bg-[#11151f] hover:border-[#5b6c8c]'
           }`}
         >
-          <FolderUp className="h-6 w-6 text-[#d8a94b]" />
+          <FolderUp className="h-5 w-5 text-[#d8a94b]" />
           <div className="text-xs text-[#d6deeb]">
             將多張 PNG 直接拖曳到這裡（依檔名如 <code className="text-[#f2ca74]">hero.png</code>、
             <code className="text-[#f2ca74]">wall.png</code>、
@@ -214,7 +483,7 @@ export function AssetManagerModal() {
           <button
             id="btn-batch-upload-assets"
             type="button"
-            disabled={busyKey !== null}
+            disabled={busyKey !== null || isSyncingGithub}
             onClick={() => batchInputRef.current?.click()}
             className="rpg-btn-gold mt-0.5 flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs disabled:opacity-50"
           >
@@ -227,7 +496,7 @@ export function AssetManagerModal() {
         {statusLog && (
           <div
             id="asset-upload-feedback"
-            className={`mt-3 rounded-md border px-3 py-2 text-xs ${
+            className={`mt-2.5 rounded-md border px-3 py-2 text-xs ${
               statusLog.tone === 'success'
                 ? 'border-[#44b878]/50 bg-[#44b878]/10 text-[#7fe3ab]'
                 : statusLog.tone === 'warning'
@@ -236,8 +505,36 @@ export function AssetManagerModal() {
             }`}
           >
             {statusLog.lines.map((line, i) => (
-              <div key={i}>{line}</div>
+              <div key={i} className="break-all">
+                {line}
+              </div>
             ))}
+            {(statusLog.commitUrl || statusLog.treeUrl) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
+                {statusLog.commitUrl && (
+                  <a
+                    href={statusLog.commitUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#f2ca74] underline"
+                  >
+                    查看此次 GitHub Commit
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {statusLog.treeUrl && (
+                  <a
+                    href={statusLog.treeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#7cc4ff] underline"
+                  >
+                    開啟 assets/images 目錄
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -270,6 +567,7 @@ export function AssetManagerModal() {
         <div className="mt-3 grid flex-1 grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
           {filteredCatalog.map((entry) => {
             const isCustom = AssetManager.hasDirectImage(entry.key);
+            const isPendingGh = AssetManager.isPendingGithub(entry.key);
             const customImg = isCustom ? AssetManager.getImage(entry.key) : null;
             const twoFrameLayout = detectTwoFrameSpriteSheet(customImg);
             const supportsAnim = isAnimatedSpriteKey(entry.previewSpriteKey);
@@ -280,7 +578,11 @@ export function AssetManagerModal() {
                 key={entry.key}
                 data-asset-card={entry.key}
                 className={`rpg-inset flex items-center gap-3 rounded-md p-2.5 transition-colors ${
-                  isCustom ? 'border-[#44b878]/50' : ''
+                  isPendingGh
+                    ? 'border-[#d8a94b]/60'
+                    : isCustom
+                      ? 'border-[#44b878]/50'
+                      : ''
                 }`}
               >
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-[#2c3445] bg-[#161b26]">
@@ -296,16 +598,23 @@ export function AssetManagerModal() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
                     <span className="truncate text-xs font-bold text-[#ebe4d3]">{entry.label}</span>
-                    {isCustom ? (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#44b878]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#7fe3ab]">
-                        <CheckCircle2 className="h-2.5 w-2.5" />
-                        {twoFrameLayout ? '2格動畫' : 'PNG'}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded bg-[#232a38] px-1.5 py-0.5 text-[10px] text-[#8d96a8]">
-                        {supportsAnim ? '內建動畫' : '內建'}
-                      </span>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isPendingGh && (
+                        <span className="rounded bg-[#d8a94b]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#f2ca74]">
+                          待上傳 GH
+                        </span>
+                      )}
+                      {isCustom ? (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#44b878]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#7fe3ab]">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          {twoFrameLayout ? '2格動畫' : 'PNG'}
+                        </span>
+                      ) : (
+                        <span className="rounded bg-[#232a38] px-1.5 py-0.5 text-[10px] text-[#8d96a8]">
+                          {supportsAnim ? '內建動畫' : '內建'}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div
@@ -319,7 +628,7 @@ export function AssetManagerModal() {
                     <button
                       id={`btn-upload-asset-${entry.key}`}
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isSyncingGithub}
                       onClick={() => triggerSingleUpload(entry.key)}
                       className="rpg-btn flex flex-1 items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-semibold"
                     >
@@ -330,7 +639,7 @@ export function AssetManagerModal() {
                       <button
                         id={`btn-remove-asset-${entry.key}`}
                         type="button"
-                        disabled={isBusy}
+                        disabled={isBusy || isSyncingGithub}
                         onClick={() => handleRemove(entry)}
                         className="rpg-btn flex items-center justify-center rounded px-2 py-1 text-[11px] text-[#f58484]"
                         title="刪除此 PNG 並還原內建像素圖"
@@ -345,6 +654,20 @@ export function AssetManagerModal() {
           })}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmGithubSyncOpen}
+        title="確認上傳並保存至 GitHub"
+        message={`即將以單一提交推送 ${pendingCount} 張圖片至 ${githubCfg.owner}/${githubCfg.repo}（${githubCfg.branch} 分支）的 assets/images/ 對應位置，並觸發 GitHub Pages 自動重新部署。確定送出嗎？`}
+        detail={confirmDetail}
+        confirmLabel="確認推送至 GitHub"
+        cancelLabel="取消"
+        tone="gold"
+        onConfirm={() => {
+          void executeGithubSync();
+        }}
+        onCancel={() => setConfirmGithubSyncOpen(false)}
+      />
     </div>
   );
 }

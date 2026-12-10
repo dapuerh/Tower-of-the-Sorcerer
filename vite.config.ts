@@ -188,7 +188,7 @@ const appEdition = process.env.VITE_EDITION === 'standard' ? 'standard' : 'devel
 export default defineConfig({
   base:
     process.env.VITE_BASE_PATH ??
-    (process.env.GITHUB_ACTIONS ? '/Tower-of-the-Sorcerer-Roguelike/' : '/'),
+    (process.env.GITHUB_ACTIONS ? '/Tower-of-the-Sorcerer/' : '/'),
   resolve: {
     alias: {
       '@edition-app': path.resolve(
