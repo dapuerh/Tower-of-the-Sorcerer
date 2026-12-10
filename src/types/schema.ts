@@ -251,6 +251,8 @@ export interface SaveSlot {
   floorNumber: number;
   runSeed?: string | null;
   difficulty?: GameDifficulty;
+  saveCode?: string;
+  balanceHash?: string;
   heroSummary: Pick<HeroStats, 'hp' | 'atk' | 'def' | 'gold'>;
   runtime: GameRuntimeState;
 }

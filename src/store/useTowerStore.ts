@@ -19,6 +19,12 @@ import {
 } from '../engine/gameLogic';
 import { applyAutoOpenIronGates } from '../engine/gates';
 import { parseSeedCode } from '../engine/randomTower';
+import {
+  computeProjectBalanceHash,
+  decodeShareSaveCode,
+  encodeShareSaveCode,
+  type DecodeShareCodeResult,
+} from '../engine/saveCode';
 import { resolveCell } from '../engine/tileResolver';
 import { validateTowerProject } from '../engine/validator';
 import type {
@@ -161,8 +167,12 @@ interface TowerStore {
   startQuickTest: (floorNumber: number, heroStats: HeroStats) => void;
 
   // Save / Load actions
+  shareCodeAlert: { title: string; message: string; detail?: string } | null;
+  dismissShareCodeAlert: () => void;
   saveToSlot: (slotId: number) => void;
+  ensureSlotSaveCode: (slotId: number) => Promise<string | null>;
   loadFromSlot: (slotId: number) => void;
+  loadFromShareCode: (rawInput: string) => Promise<DecodeShareCodeResult>;
   deleteSlot: (slotId: number) => void;
 
   // Editor actions (with live sync to Play Mode!)
@@ -203,6 +213,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   project: initialProject,
   runtime: initialRuntime,
   saveSlots: initialSaves,
+  shareCodeAlert: null,
+  dismissShareCodeAlert: () => set({ shareCodeAlert: null }),
 
   mode: 'play',
   setMode: (mode) => set({ mode: IS_STANDARD_EDITION ? 'play' : mode }),
@@ -623,13 +635,16 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const { runtime, project, saveSlots } = get();
     const floorDef = project.floors.find((f) => f.floorNumber === runtime.currentFloor);
     const clonedRuntime: GameRuntimeState = JSON.parse(JSON.stringify(runtime));
+    const savedAt = new Date().toISOString();
+    const balanceHash = computeProjectBalanceHash(project);
     const slot: SaveSlot = {
       slotId,
-      savedAt: new Date().toISOString(),
+      savedAt,
       floorName: floorDef?.name ?? `第 ${runtime.currentFloor} 層`,
       floorNumber: runtime.currentFloor,
       runSeed: runtime.runSeed ?? null,
       difficulty: runtime.difficulty ?? 'normal',
+      balanceHash,
       heroSummary: {
         hp: runtime.hero.hp,
         atk: runtime.hero.atk,
@@ -641,6 +656,45 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const nextSlots = { ...saveSlots, [slotId]: slot };
     persistSaveSlots(nextSlots);
     set({ saveSlots: nextSlots });
+
+    // 非同步壓縮編碼跨裝置分享存檔碼並自動寫回該存檔槽位
+    void encodeShareSaveCode(clonedRuntime, project).then(({ saveCode, balanceHash: encodedHash }) => {
+      const latestSlots = get().saveSlots;
+      const curSlot = latestSlots[slotId];
+      if (!curSlot || curSlot.savedAt !== savedAt) return;
+      const updatedSlots = {
+        ...latestSlots,
+        [slotId]: {
+          ...curSlot,
+          saveCode,
+          balanceHash: encodedHash,
+        },
+      };
+      persistSaveSlots(updatedSlots);
+      set({ saveSlots: updatedSlots });
+    });
+  },
+
+  ensureSlotSaveCode: async (slotId) => {
+    const { saveSlots, project } = get();
+    const slot = saveSlots[slotId];
+    if (!slot) return null;
+    if (slot.saveCode) return slot.saveCode;
+    const { saveCode, balanceHash } = await encodeShareSaveCode(slot.runtime, project);
+    const latestSlots = get().saveSlots;
+    const curSlot = latestSlots[slotId];
+    if (!curSlot || curSlot.savedAt !== slot.savedAt) return saveCode;
+    const updatedSlots = {
+      ...latestSlots,
+      [slotId]: {
+        ...curSlot,
+        saveCode,
+        balanceHash: curSlot.balanceHash ?? balanceHash,
+      },
+    };
+    persistSaveSlots(updatedSlots);
+    set({ saveSlots: updatedSlots });
+    return saveCode;
   },
 
   loadFromSlot: (slotId) => {
@@ -675,6 +729,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!clonedRuntime.openedGates) clonedRuntime.openedGates = [];
     set({
       runtime: clonedRuntime,
+      selectedDifficulty: clonedRuntime.difficulty ?? slot.difficulty ?? 'normal',
       mode: 'play',
       playScreen: 'playing',
       activeBattle: null,
@@ -684,6 +739,40 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       effects: [],
       combatFlash: null,
     });
+  },
+
+  loadFromShareCode: async (rawInput) => {
+    const { project } = get();
+    const res = await decodeShareSaveCode(rawInput, project);
+    if (!res.ok) {
+      if (res.reason === 'expired') {
+        set({
+          shareCodeAlert: {
+            title: '此存檔碼已過期',
+            message: '此存檔碼已過期',
+            detail:
+              '後台數值（包含怪物、玩家或道具屬性等）已於此存檔碼產生後進行更新，因此先前的存檔碼已失效，請重新開始或使用最新版本的存檔碼。',
+          },
+        });
+      }
+      return res;
+    }
+
+    set({
+      runtime: res.runtime,
+      selectedDifficulty: res.difficulty,
+      mode: 'play',
+      playScreen: 'playing',
+      activeBattle: null,
+      isSaveLoadOpen: false,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      shareCodeAlert: null,
+      effects: [],
+      combatFlash: null,
+    });
+    return res;
   },
 
   deleteSlot: (slotId) => {

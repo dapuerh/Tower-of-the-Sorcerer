@@ -766,7 +766,7 @@ export function attemptMove(
 
     const nextHero = {
       ...runtime.hero,
-      pos: { x: nx, y: ny },
+      pos: { ...runtime.hero.pos },
       facing,
       statuses: nextStatuses,
       hp: runtime.hero.hp - combat.totalHpLoss,
@@ -807,48 +807,44 @@ export function attemptMove(
       ? bossBranch.customMessage
       : `擊敗【${monster.name}】！損血 ${combat.totalHpLoss}，獲得 ${monster.gold} 金幣、${monster.exp} 經驗。${poisonNotice}${gateNotice}`;
 
-    return applyPoisonStep(
-      {
-        runtime: {
-          ...gateCheck.runtime,
-          lastMessage: nextMsg(
-            finalMsgText,
-            isVictory || bossBranch.customMessage || gateCheck.opened.length > 0
-              ? 'success'
-              : poisonTriggered
-                ? 'warning'
-                : 'combat',
-          ),
-        },
-        combatFlashPos: { x: nx, y: ny },
-        effect: nextEffect(
-          runtime.currentFloor,
-          { x: nx, y: ny },
-          gateCheck.opened.length > 0
-            ? '鐵門開啟!'
+    return {
+      runtime: {
+        ...gateCheck.runtime,
+        lastMessage: nextMsg(
+          finalMsgText,
+          isVictory || bossBranch.customMessage || gateCheck.opened.length > 0
+            ? 'success'
             : poisonTriggered
-              ? combat.totalHpLoss > 0
-                ? `-${combat.totalHpLoss} · 中毒Lv${nextPoisonLevel}!`
-                : `中毒Lv${nextPoisonLevel}!`
-              : combat.totalHpLoss > 0
-                ? `-${combat.totalHpLoss} HP`
-                : '無傷擊破!',
-          gateCheck.opened.length > 0
-            ? '#7fe3ab'
-            : poisonTriggered
-              ? nextPoisonLevel === 3
-                ? '#f06a6a'
-                : nextPoisonLevel === 2
-                  ? '#e2c044'
-                  : '#4cd97b'
-              : combat.totalHpLoss > 0
-                ? '#f06a6a'
-                : '#44b878',
+              ? 'warning'
+              : 'combat',
         ),
       },
-      project,
-      prevPoisonLevel,
-    );
+      combatFlashPos: { x: nx, y: ny },
+      effect: nextEffect(
+        runtime.currentFloor,
+        { x: nx, y: ny },
+        gateCheck.opened.length > 0
+          ? '鐵門開啟!'
+          : poisonTriggered
+            ? combat.totalHpLoss > 0
+              ? `-${combat.totalHpLoss} · 中毒Lv${nextPoisonLevel}!`
+              : `中毒Lv${nextPoisonLevel}!`
+            : combat.totalHpLoss > 0
+              ? `-${combat.totalHpLoss} HP`
+              : '無傷擊破!',
+        gateCheck.opened.length > 0
+          ? '#7fe3ab'
+          : poisonTriggered
+            ? nextPoisonLevel === 3
+              ? '#f06a6a'
+              : nextPoisonLevel === 2
+                ? '#e2c044'
+                : '#4cd97b'
+            : combat.totalHpLoss > 0
+              ? '#f06a6a'
+              : '#44b878',
+      ),
+    };
   }
 
   return { runtime };

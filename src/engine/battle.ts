@@ -124,7 +124,7 @@ export interface BattleFinalizeResult {
 }
 
 /**
- * 怪物 HP = 0：勝利並結算獎勵、移入該格、處理三階段中毒、鐵門閘自動開啟與 Normal/True End 判定。
+ * 怪物 HP = 0：勝利並結算獎勵、維持勇者原本位置（不移入怪物格）、處理三階段中毒觸發、鐵門閘自動開啟與 Normal/True End 判定。
  */
 export function finalizeBattleVictory(
   runtime: GameRuntimeState,
@@ -158,23 +158,9 @@ export function finalizeBattleVictory(
   }
 
   const totalLoss = Math.max(0, battle.heroStartHp - battle.heroHp);
-  let finalHp = battle.heroHp;
-  let finalStatus: GameRuntimeState['status'] = isVictory ? 'victory' : 'playing';
-  let poisonStepDeath = false;
-
-  // 若進入戰鬥前已處於中毒狀態，本步移動後仍依原中毒等級扣血
-  if (finalStatus === 'playing' && prevPoisonLevel > 0) {
-    const prevStage = getPoisonStage(project, prevPoisonLevel as 1 | 2 | 3);
-    const stepDmg = Math.max(0, prevStage.damagePerStep);
-    if (stepDmg > 0) {
-      finalHp = finalHp - stepDmg;
-      if (finalHp <= 0) {
-        finalHp = 0;
-        finalStatus = 'gameover';
-        poisonStepDeath = true;
-      }
-    }
-  }
+  const finalHp = battle.heroHp;
+  const finalStatus: GameRuntimeState['status'] = isVictory ? 'victory' : 'playing';
+  const poisonStepDeath = false;
 
   const poisonNotice = poisonTriggered
     ? (() => {
@@ -193,7 +179,7 @@ export function finalizeBattleVictory(
     },
     hero: {
       ...runtime.hero,
-      pos: { ...battle.targetPos },
+      pos: { ...runtime.hero.pos },
       facing: battle.facing,
       statuses: {
         ...runtime.hero.statuses,
