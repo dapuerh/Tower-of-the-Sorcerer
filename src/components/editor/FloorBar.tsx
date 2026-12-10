@@ -1,12 +1,17 @@
-import { ChevronLeft, ChevronRight, Layers, Play, Plus, Settings2, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CloudUpload, Layers, Play, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
 
 interface FloorBarProps {
   onOpenQuickTest: () => void;
   onOpenProjectConfig: () => void;
+  onOpenGithubUpload: () => void;
 }
 
-export function FloorBar({ onOpenQuickTest, onOpenProjectConfig }: FloorBarProps) {
+export function FloorBar({
+  onOpenQuickTest,
+  onOpenProjectConfig,
+  onOpenGithubUpload,
+}: FloorBarProps) {
   const floors = useTowerStore((s) => s.project.floors);
   const editingFloorNumber = useTowerStore((s) => s.editingFloorNumber);
   const setEditingFloorNumber = useTowerStore((s) => s.setEditingFloorNumber);
@@ -129,6 +134,16 @@ export function FloorBar({ onOpenQuickTest, onOpenProjectConfig }: FloorBarProps
           >
             <Play className="h-3.5 w-3.5" />
             一鍵測試當前樓層
+          </button>
+
+          <button
+            id="editor-btn-save-upload-github"
+            type="button"
+            onClick={onOpenGithubUpload}
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#4c9ef0]/60 px-3 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff]"
+          >
+            <CloudUpload className="h-3.5 w-3.5" />
+            套用儲存並上傳至 GitHub
           </button>
         </div>
       </div>

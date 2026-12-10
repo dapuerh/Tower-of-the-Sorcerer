@@ -163,10 +163,10 @@ export function GameCanvas({ compact = false }: GameCanvasProps) {
       }
     }
 
-    // 3. Draw Hero
+    // 3. Draw Hero (4-direction facing: down / left / right / up)
     const hx = runtime.hero.pos.x * TILE_SIZE;
     const hy = runtime.hero.pos.y * TILE_SIZE;
-    spriteRegistry.draw(ctx, 'hero_down', hx, hy, TILE_SIZE);
+    spriteRegistry.draw(ctx, `hero_${runtime.hero.facing}`, hx, hy, TILE_SIZE, undefined, 'hero');
 
     // 4. Combat hit flash
     if (combatFlash && combatFlash.floor === runtime.currentFloor && now < combatFlash.until) {

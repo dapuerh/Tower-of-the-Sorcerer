@@ -24,7 +24,11 @@ import {
   syncAssetsToGithub,
   type GithubSyncConfig,
 } from '../../graphics/githubAssetSync';
-import { detectTwoFrameSpriteSheet, isAnimatedSpriteKey } from '../../graphics/spriteAnimation';
+import {
+  detectFourDirHeroSheet,
+  detectTwoFrameSpriteSheet,
+  isAnimatedSpriteKey,
+} from '../../graphics/spriteAnimation';
 import { useTowerStore } from '../../store/useTowerStore';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SpritePreview } from './SpritePreview';
@@ -477,8 +481,10 @@ export function AssetManagerModal() {
             <code className="text-[#f2ca74]">slime_green.png</code> 自動歸類）
           </div>
           <div className="text-[11px] text-[#98a1b2]">
-            怪物與 NPC 支援雙格動態圖：上傳 <code className="text-[#7fe3ab]">64×32px</code>（左右兩格 32×32）或{' '}
-            <code className="text-[#7fe3ab]">32×64px</code>（上下兩格 32×32），將自動切分並以 30 幀來回播放；單格 32×32px 亦完全相容
+            勇者四方向圖：上傳 <code className="text-[#7cc4ff]">32×128px</code>（由上至下依序為{' '}
+            <strong className="text-[#ebe4d3]">下、左、右、上</strong>，每格 32×32px）｜怪物與 NPC 雙格動畫：上傳{' '}
+            <code className="text-[#7fe3ab]">64×32px</code>（左右兩格）或{' '}
+            <code className="text-[#7fe3ab]">32×64px</code>（上下兩格）以 30 幀來回播放
           </div>
           <button
             id="btn-batch-upload-assets"
@@ -569,6 +575,8 @@ export function AssetManagerModal() {
             const isCustom = AssetManager.hasDirectImage(entry.key);
             const isPendingGh = AssetManager.isPendingGithub(entry.key);
             const customImg = isCustom ? AssetManager.getImage(entry.key) : null;
+            const isHeroEntry = entry.key === 'hero';
+            const isFourDirHero = isHeroEntry && detectFourDirHeroSheet(customImg);
             const twoFrameLayout = detectTwoFrameSpriteSheet(customImg);
             const supportsAnim = isAnimatedSpriteKey(entry.previewSpriteKey);
             const isBusy = busyKey === entry.key;
@@ -607,11 +615,11 @@ export function AssetManagerModal() {
                       {isCustom ? (
                         <span className="inline-flex items-center gap-0.5 rounded bg-[#44b878]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#7fe3ab]">
                           <CheckCircle2 className="h-2.5 w-2.5" />
-                          {twoFrameLayout ? '2格動畫' : 'PNG'}
+                          {isFourDirHero ? '4方向圖' : twoFrameLayout ? '2格動畫' : 'PNG'}
                         </span>
                       ) : (
                         <span className="rounded bg-[#232a38] px-1.5 py-0.5 text-[10px] text-[#8d96a8]">
-                          {supportsAnim ? '內建動畫' : '內建'}
+                          {isHeroEntry ? '內建4方向' : supportsAnim ? '內建動畫' : '內建'}
                         </span>
                       )}
                     </div>
@@ -622,7 +630,39 @@ export function AssetManagerModal() {
                     title={entry.path}
                   >
                     {entry.path.replace('assets/images/', '')}
+                    {isHeroEntry ? ' (32×128: 下/左/右/上)' : ''}
                   </div>
+
+                  {isHeroEntry && (
+                    <div
+                      id="hero-4dir-preview-strip"
+                      className="mt-1.5 flex items-center gap-1.5"
+                    >
+                      {(
+                        [
+                          { key: 'hero_down', label: '下' },
+                          { key: 'hero_left', label: '左' },
+                          { key: 'hero_right', label: '右' },
+                          { key: 'hero_up', label: '上' },
+                        ] as const
+                      ).map((dir) => (
+                        <div
+                          key={dir.key}
+                          data-hero-dir-preview={dir.key}
+                          className="flex items-center gap-0.5 rounded border border-[#2a3345] bg-[#12161f] px-1 py-0.5"
+                          title={`方向：${dir.label}`}
+                        >
+                          <SpritePreview
+                            spriteKey={dir.key}
+                            assetKey={isCustom ? 'hero' : undefined}
+                            size={18}
+                            alt={`勇者-${dir.label}`}
+                          />
+                          <span className="text-[9px] text-[#8d96a8]">{dir.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="mt-2 flex items-center gap-1.5">
                     <button

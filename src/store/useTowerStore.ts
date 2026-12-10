@@ -177,8 +177,10 @@ interface TowerStore {
   deleteMonster: (monsterId: string) => void;
   upsertItem: (item: ItemDef) => void;
 
-  // Project JSON Import / Reset
+  // Project JSON Import / Save / Remote Sync / Reset
   importProjectJson: (jsonString: string) => { ok: boolean; errors: string[] };
+  applyAndSaveProject: () => TowerProjectData;
+  hydrateFromRemoteProject: (rawData: unknown) => boolean;
   resetToDefaultProject: () => void;
 }
 
@@ -983,6 +985,56 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         errors: [`JSON 語法解析失敗：${e instanceof Error ? e.message : String(e)}`],
       };
     }
+  },
+
+  applyAndSaveProject: () => {
+    const { project } = get();
+    const stampedProject: TowerProjectData = {
+      ...project,
+      meta: {
+        ...project.meta,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    persistProject(stampedProject);
+    set({ project: stampedProject });
+    return stampedProject;
+  },
+
+  hydrateFromRemoteProject: (rawData) => {
+    const res = validateTowerProject(rawData);
+    if (!res.valid || !res.data) return false;
+
+    const currentProject = get().project;
+    if (!IS_STANDARD_EDITION) {
+      // 開發者版：若本機已有較新的未推送修改，保留本機版本；若遠端較新（或尚無本機存檔），則同步遠端版本
+      let hasLocalStorageCopy = false;
+      try {
+        hasLocalStorageCopy = Boolean(localStorage.getItem(PROJECT_STORAGE_KEY));
+      } catch {
+        hasLocalStorageCopy = false;
+      }
+      if (hasLocalStorageCopy) {
+        const localTs = Date.parse(currentProject.meta.updatedAt || '') || 0;
+        const remoteTs = Date.parse(res.data.meta.updatedAt || '') || 0;
+        if (remoteTs <= localTs) {
+          return false;
+        }
+      }
+    }
+
+    persistProject(res.data);
+    set({
+      project: res.data,
+      runtime: createInitialRuntime(res.data),
+      editingFloorNumber: res.data.floors[0]?.floorNumber ?? 1,
+      activeBattle: null,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+    return true;
   },
 
   resetToDefaultProject: () => {

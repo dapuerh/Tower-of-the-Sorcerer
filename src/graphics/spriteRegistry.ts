@@ -1,8 +1,11 @@
 import { AssetManager } from './assetManager';
 import { PIXEL_SPRITES, type PixelArtDef } from './pixelSprites';
 import {
+  detectFourDirHeroSheet,
   detectTwoFrameSpriteSheet,
+  HERO_DIRECTION_ROW,
   isAnimatedSpriteKey,
+  isHeroDirectionSpriteKey,
   type SpriteAnimFrame,
 } from './spriteAnimation';
 
@@ -207,6 +210,25 @@ class SpriteRegistry {
     const managedImg =
       (assetKey ? AssetManager.getImage(assetKey) : null) ?? AssetManager.getImage(spriteKey);
     if (managedImg) {
+      // 1a. 勇者 32×128px 四方向直條圖（由上至下：下=0, 左=1, 右=2, 上=3，每格 32×32）
+      if (isHeroDirectionSpriteKey(spriteKey) && detectFourDirHeroSheet(managedImg)) {
+        const rowIndex = HERO_DIRECTION_ROW[spriteKey] ?? 0;
+        const frameH = Math.floor(managedImg.naturalHeight / 4);
+        ctx.drawImage(
+          managedImg,
+          0,
+          rowIndex * frameH,
+          managedImg.naturalWidth,
+          frameH,
+          dx,
+          dy,
+          size,
+          size,
+        );
+        return;
+      }
+
+      // 1b. 怪物／NPC 雙格動態圖（左右 64×32 或上下 32×64）
       const twoFrameLayout = detectTwoFrameSpriteSheet(managedImg);
       if (twoFrameLayout === 'horizontal') {
         const frameW = Math.floor(managedImg.naturalWidth / 2);
@@ -281,8 +303,13 @@ class SpriteRegistry {
     const managedImg =
       (assetKey ? AssetManager.getImage(assetKey) : null) ?? AssetManager.getImage(spriteKey);
 
-    // 若外部圖為單格靜態圖且非動畫影格 1，可直接回傳原始 URL；雙格動態圖必經 Canvas 裁切！
-    if (managedImg && !detectTwoFrameSpriteSheet(managedImg) && effectiveFrame === 0) {
+    // 若外部圖為單格靜態圖且非動畫影格 1，可直接回傳原始 URL；四方向圖與雙格動態圖必經 Canvas 裁切！
+    if (
+      managedImg &&
+      !detectFourDirHeroSheet(managedImg) &&
+      !detectTwoFrameSpriteSheet(managedImg) &&
+      effectiveFrame === 0
+    ) {
       return managedImg.src;
     }
 

@@ -1,3 +1,5 @@
+import type { TowerProjectData } from '../types/schema';
+
 export interface PendingGithubAsset {
   key: string;
   label: string;
@@ -19,8 +21,11 @@ export interface GithubSyncResult {
   commitSha?: string;
   commitUrl?: string;
   treeUrl?: string;
+  fileUrl?: string;
   uploadedPaths?: string[];
 }
+
+export const DEFAULT_PROJECT_GITHUB_PATH = 'public/tower-project.json';
 
 export const DEFAULT_GITHUB_OWNER = 'dapuerh';
 export const DEFAULT_GITHUB_REPO = 'Tower-of-the-Sorcerer';
@@ -287,6 +292,112 @@ export async function syncAssetsToGithub(
     return {
       ok: false,
       message: err instanceof Error ? err.message : '上傳至 GitHub 失敗，請稍後再試。',
+    };
+  }
+}
+
+/**
+ * 透過 GitHub Git Data API 將完整魔塔專案資料（地圖、怪物、道具、商店設定）
+ * 推送至 `public/tower-project.json`，並自動觸發 GitHub Pages 重新部署。
+ */
+export async function syncProjectJsonToGithub(
+  config: GithubSyncConfig,
+  project: TowerProjectData,
+  sourceLabel: string,
+  customCommitMessage?: string,
+  onProgress?: (message: string) => void,
+): Promise<GithubSyncResult> {
+  const owner = config.owner.trim() || DEFAULT_GITHUB_OWNER;
+  const repo = config.repo.trim() || DEFAULT_GITHUB_REPO;
+  const branch = config.branch.trim() || DEFAULT_GITHUB_BRANCH;
+  const token = config.token.trim();
+
+  if (!token) {
+    return {
+      ok: false,
+      message: '請先輸入具備寫入權限的 GitHub PAT 金鑰。',
+    };
+  }
+
+  const baseApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const targetPath = DEFAULT_PROJECT_GITHUB_PATH;
+  const jsonContent = `${JSON.stringify(project, null, 2)}\n`;
+
+  try {
+    onProgress?.(`正在連線至 ${owner}/${repo} (${branch})…`);
+    const refData = await githubFetchJson<{ object: { sha: string } }>(
+      `${baseApi}/git/ref/heads/${encodeURIComponent(branch)}`,
+      token,
+    );
+    const headSha = refData.object.sha;
+
+    const commitData = await githubFetchJson<{ tree: { sha: string } }>(
+      `${baseApi}/git/commits/${headSha}`,
+      token,
+    );
+    const baseTreeSha = commitData.tree.sha;
+
+    onProgress?.(`正在上傳專案資料：${targetPath}…`);
+    const blob = await githubFetchJson<{ sha: string }>(`${baseApi}/git/blobs`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        content: jsonContent,
+        encoding: 'utf-8',
+      }),
+    });
+
+    onProgress?.('正在建立 Git 檔案樹並產生提交…');
+    const newTree = await githubFetchJson<{ sha: string }>(`${baseApi}/git/trees`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        base_tree: baseTreeSha,
+        tree: [
+          {
+            path: targetPath,
+            mode: '100644',
+            type: 'blob',
+            sha: blob.sha,
+          },
+        ],
+      }),
+    });
+
+    const commitMsg =
+      customCommitMessage?.trim() || `Update tower project via ${sourceLabel}`;
+    const newCommit = await githubFetchJson<{ sha: string }>(`${baseApi}/git/commits`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        message: commitMsg,
+        tree: newTree.sha,
+        parents: [headSha],
+      }),
+    });
+
+    onProgress?.(`正在推送至 ${owner}/${repo} 的 ${branch} 分支…`);
+    await githubFetchJson(`${baseApi}/git/refs/heads/${encodeURIComponent(branch)}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        sha: newCommit.sha,
+        force: false,
+      }),
+    });
+
+    const shortSha = newCommit.sha.slice(0, 7);
+    const commitUrl = `https://github.com/${owner}/${repo}/commit/${newCommit.sha}`;
+    const fileUrl = `https://github.com/${owner}/${repo}/blob/${branch}/${targetPath}`;
+
+    return {
+      ok: true,
+      commitSha: newCommit.sha,
+      commitUrl,
+      fileUrl,
+      uploadedPaths: [targetPath],
+      message: `已成功套用儲存並推送至 GitHub（commit ${shortSha}），GitHub Actions 將自動重新建置並更新線上一般版與開發者版！`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : '上傳專案資料至 GitHub 失敗，請稍後再試。',
     };
   }
 }

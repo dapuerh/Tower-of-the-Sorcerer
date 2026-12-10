@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AssetManager } from '../../graphics/assetManager';
 import {
+  detectFourDirHeroSheet,
   detectTwoFrameSpriteSheet,
   isAnimatedSpriteKey,
   useSpriteAnimFrame,
@@ -44,9 +45,10 @@ export function SpritePreview({
     ? ((assetKey ? AssetManager.getImage(assetKey) : null) ?? AssetManager.getImage(spriteKey))
     : null;
 
-  // 若為雙格外部動畫圖（64x32 或 32x64）或處於第 2 影格，統一交由 spriteRegistry.getDataUrl 裁切渲染
+  // 若為四方向勇者圖（32x128）、雙格外部動畫圖（64x32 或 32x64）或處於第 2 影格，統一交由 spriteRegistry.getDataUrl 裁切渲染
   const useDirectExternalSrc =
     Boolean(externalImg) &&
+    !detectFourDirHeroSheet(externalImg) &&
     !detectTwoFrameSpriteSheet(externalImg) &&
     (!shouldAnimate || animFrame === 0);
 
