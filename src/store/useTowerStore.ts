@@ -1,0 +1,1002 @@
+import { create } from 'zustand';
+import { IS_STANDARD_EDITION } from '../config/edition';
+import { createDefaultTowerProject } from '../data/defaultTower';
+import {
+  advanceBattleStep,
+  finalizeBattleDefeat,
+  finalizeBattleRetreat,
+  finalizeBattleVictory,
+  startBattleSession,
+} from '../engine/battle';
+import { clampCritDamage, clampCritRate } from '../engine/combat';
+import {
+  attemptMove,
+  cloneGrid,
+  createInitialRuntime,
+  purchaseShopCurePoison,
+  purchaseShopUpgrade,
+  teleportToFloor,
+} from '../engine/gameLogic';
+import { applyAutoOpenIronGates } from '../engine/gates';
+import { parseSeedCode } from '../engine/randomTower';
+import { resolveCell } from '../engine/tileResolver';
+import { validateTowerProject } from '../engine/validator';
+import type {
+  AppMode,
+  BattleSession,
+  CellId,
+  Direction,
+  EditorToolMode,
+  FloatingEffect,
+  FloorDef,
+  GameConfig,
+  GameRuntimeState,
+  GridPos,
+  HeroStats,
+  ItemDef,
+  MonsterDef,
+  PlayScreen,
+  SaveSlot,
+  TowerProjectData,
+} from '../types/schema';
+
+const PROJECT_STORAGE_KEY = 'magic_tower_project_v15';
+const SAVES_STORAGE_KEY = IS_STANDARD_EDITION
+  ? 'magic_tower_saves_standard_v1'
+  : 'magic_tower_saves_v1';
+
+export interface DeveloperCheatPayload {
+  hp: number;
+  atk: number;
+  def: number;
+  critRate: number;
+  critDamage: number;
+  gold: number;
+  exp: number;
+  keys: { yellow: number; blue: number; red: number };
+  tools: { monsterBook: boolean; teleporter: boolean };
+  poisonLevel: 0 | 1 | 2 | 3;
+  extraStatuses: string[];
+  targetFloor: number;
+  flags?: Record<string, boolean>;
+}
+
+function loadSavedProject(): TowerProjectData {
+  if (IS_STANDARD_EDITION) {
+    return createDefaultTowerProject();
+  }
+  try {
+    const raw = localStorage.getItem(PROJECT_STORAGE_KEY);
+    if (!raw) return createDefaultTowerProject();
+    const parsed = JSON.parse(raw);
+    const res = validateTowerProject(parsed);
+    if (res.valid && res.data) {
+      return res.data;
+    }
+  } catch {
+    // Fallback to built-in default tower
+  }
+  return createDefaultTowerProject();
+}
+
+function persistProject(project: TowerProjectData): void {
+  try {
+    localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadSaveSlots(): Record<number, SaveSlot> {
+  try {
+    const raw = localStorage.getItem(SAVES_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<number, SaveSlot>;
+  } catch {
+    return {};
+  }
+}
+
+function persistSaveSlots(slots: Record<number, SaveSlot>): void {
+  try {
+    localStorage.setItem(SAVES_STORAGE_KEY, JSON.stringify(slots));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+interface TowerStore {
+  project: TowerProjectData;
+  runtime: GameRuntimeState;
+  saveSlots: Record<number, SaveSlot>;
+
+  // Navigation & UI overlays
+  mode: AppMode;
+  setMode: (mode: AppMode) => void;
+  playScreen: PlayScreen;
+  startNewGame: () => void;
+  startGameWithSeed: (seedCode: string) => boolean;
+  returnToTitle: () => void;
+  exitGame: () => void;
+  isMonsterBookOpen: boolean;
+  setMonsterBookOpen: (open: boolean) => void;
+  isShopOpen: boolean;
+  setShopOpen: (open: boolean) => void;
+  isSaveLoadOpen: boolean;
+  saveLoadMode: 'save' | 'load';
+  setSaveLoadOpen: (open: boolean, tab?: 'save' | 'load') => void;
+  isTeleporterOpen: boolean;
+  setTeleporterOpen: (open: boolean) => void;
+  isJsonModalOpen: boolean;
+  setJsonModalOpen: (open: boolean) => void;
+  isAssetModalOpen: boolean;
+  setAssetModalOpen: (open: boolean) => void;
+
+  // Visual combat feedback & live battle session
+  effects: FloatingEffect[];
+  combatFlash: { floor: number; pos: GridPos; until: number } | null;
+  activeBattle: BattleSession | null;
+
+  // Editor state
+  editingFloorNumber: number;
+  setEditingFloorNumber: (floorNumber: number) => void;
+  editorTool: EditorToolMode;
+  setEditorTool: (tool: EditorToolMode) => void;
+
+  // Play Mode actions
+  moveHero: (dx: number, dy: number) => void;
+  stepBattle: () => void;
+  retreatBattle: () => void;
+  finishBattle: () => void;
+  showWarningMessage: (text: string) => void;
+  applyDeveloperCheat: (payload: DeveloperCheatPayload) => void;
+  restartGame: () => void;
+  restartGameSameSeed: () => void;
+  teleportFloor: (floorNumber: number) => void;
+  buyShopStat: (stat: 'hp' | 'atk' | 'def') => void;
+  buyShopCurePoison: () => void;
+  startQuickTest: (floorNumber: number, heroStats: HeroStats) => void;
+
+  // Save / Load actions
+  saveToSlot: (slotId: number) => void;
+  loadFromSlot: (slotId: number) => void;
+  deleteSlot: (slotId: number) => void;
+
+  // Editor actions (with live sync to Play Mode!)
+  paintCell: (floorNumber: number, x: number, y: number, cellId: CellId) => void;
+  setStartPos: (floorNumber: number, pos: GridPos) => void;
+  setFloorStairPos: (floorNumber: number, which: 'upStairPos' | 'downStairPos', pos: GridPos) => void;
+  addFloor: (name?: string) => void;
+  deleteFloor: (floorNumber: number) => void;
+  renameFloor: (floorNumber: number, name: string) => void;
+  updateConfig: (updater: (prev: GameConfig) => GameConfig) => void;
+
+  // Monster & Item Manager CRUD actions (with live sync!)
+  upsertMonster: (monster: MonsterDef) => void;
+  duplicateMonster: (monsterId: string) => MonsterDef | null;
+  deleteMonster: (monsterId: string) => void;
+  upsertItem: (item: ItemDef) => void;
+
+  // Project JSON Import / Reset
+  importProjectJson: (jsonString: string) => { ok: boolean; errors: string[] };
+  resetToDefaultProject: () => void;
+}
+
+const initialProject = loadSavedProject();
+const initialRuntime = createInitialRuntime(initialProject);
+const initialSaves = loadSaveSlots();
+
+function createBlankGrid(width: number, height: number): CellId[][] {
+  return Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) =>
+      y === 0 || y === height - 1 || x === 0 || x === width - 1 ? 'wall' : 'floor',
+    ),
+  );
+}
+
+export const useTowerStore = create<TowerStore>((set, get) => ({
+  project: initialProject,
+  runtime: initialRuntime,
+  saveSlots: initialSaves,
+
+  mode: 'play',
+  setMode: (mode) => set({ mode: IS_STANDARD_EDITION ? 'play' : mode }),
+  playScreen: 'title',
+  startNewGame: () => {
+    const { project } = get();
+    set({
+      runtime: createInitialRuntime(project),
+      mode: 'play',
+      playScreen: 'playing',
+      activeBattle: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+  startGameWithSeed: (seedCode) => {
+    const parsed = parseSeedCode(seedCode);
+    if (!parsed) return false;
+    const { project } = get();
+    const nextRuntime = createInitialRuntime(project, { seed: parsed.numericSeed });
+    set({
+      runtime: {
+        ...nextRuntime,
+        lastMessage: {
+          id: Date.now(),
+          text: `已依生成碼（${parsed.normalizedCode}）載入魔塔佈局，正位於 0F 地面層 · 魔塔廣場。`,
+          tone: 'success',
+        },
+      },
+      mode: 'play',
+      playScreen: 'playing',
+      activeBattle: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+    return true;
+  },
+  returnToTitle: () =>
+    set({
+      mode: 'play',
+      playScreen: 'title',
+      activeBattle: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+    }),
+  exitGame: () => {
+    try {
+      window.close();
+    } catch {
+      // Browser may block closing tabs not opened via script; fallback to exited screen
+    }
+    set({
+      mode: 'play',
+      playScreen: 'exited',
+      activeBattle: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+    });
+  },
+  isMonsterBookOpen: false,
+  setMonsterBookOpen: (open) => set({ isMonsterBookOpen: open }),
+  isShopOpen: false,
+  setShopOpen: (open) => set({ isShopOpen: open }),
+  isSaveLoadOpen: false,
+  saveLoadMode: 'save',
+  setSaveLoadOpen: (open, tab) =>
+    set((s) => ({
+      isSaveLoadOpen: open,
+      saveLoadMode: tab ?? s.saveLoadMode,
+    })),
+  isTeleporterOpen: false,
+  setTeleporterOpen: (open) => set({ isTeleporterOpen: open }),
+  isJsonModalOpen: false,
+  setJsonModalOpen: (open) => set({ isJsonModalOpen: IS_STANDARD_EDITION ? false : open }),
+  isAssetModalOpen: false,
+  setAssetModalOpen: (open) => set({ isAssetModalOpen: IS_STANDARD_EDITION ? false : open }),
+
+  effects: [],
+  combatFlash: null,
+  activeBattle: null,
+
+  editingFloorNumber: initialProject.floors[0]?.floorNumber ?? 1,
+  setEditingFloorNumber: (floorNumber) => set({ editingFloorNumber: floorNumber }),
+  editorTool: { kind: 'paint', cellId: 'wall' },
+  setEditorTool: (tool) => set({ editorTool: tool }),
+
+  moveHero: (dx, dy) => {
+    const { runtime, project, effects, activeBattle } = get();
+    if (activeBattle || runtime.status !== 'playing') return;
+
+    const currentGrid = runtime.floorGrids[runtime.currentFloor];
+    if (currentGrid) {
+      const nx = runtime.hero.pos.x + dx;
+      const ny = runtime.hero.pos.y + dy;
+      if (ny >= 0 && ny < currentGrid.length && nx >= 0 && nx < currentGrid[0].length) {
+        const resolved = resolveCell(currentGrid[ny][nx], project);
+        if (resolved.kind === 'monster') {
+          const facing: Direction =
+            dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right';
+          const monster = resolved.monster;
+          const heroDmg = Math.max(0, runtime.hero.atk - monster.def);
+
+          if (heroDmg === 0) {
+            const now = Date.now();
+            set({
+              runtime: {
+                ...runtime,
+                hero: { ...runtime.hero, facing },
+                lastMessage: {
+                  id: now,
+                  text: `無法破防【${monster.name}】！（需要攻擊 > ${monster.def}）`,
+                  tone: 'warning',
+                },
+              },
+              effects: [
+                ...effects.filter((e) => now - e.createdAt < 900),
+                {
+                  id: now,
+                  floor: runtime.currentFloor,
+                  pos: { x: nx, y: ny },
+                  text: '無法破防',
+                  color: '#e05353',
+                  createdAt: now,
+                },
+              ],
+            });
+            return;
+          }
+
+          const session = startBattleSession(runtime, { x: nx, y: ny }, facing, monster);
+          set({
+            runtime: {
+              ...runtime,
+              hero: { ...runtime.hero, facing },
+              lastMessage: {
+                id: Date.now(),
+                text: `遭遇【${monster.name}】，進入戰鬥！按 Q 可中途撤退（已損血量不歸還）。`,
+                tone: 'combat',
+              },
+            },
+            activeBattle: session,
+          });
+          return;
+        }
+      }
+    }
+
+    const outcome = attemptMove(runtime, project, dx, dy);
+    const now = Date.now();
+    const nextEffects = outcome.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), outcome.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+
+    set({
+      runtime: outcome.runtime,
+      isShopOpen: outcome.openShop ? true : get().isShopOpen,
+      effects: nextEffects,
+      combatFlash: outcome.combatFlashPos
+        ? { floor: outcome.runtime.currentFloor, pos: outcome.combatFlashPos, until: now + 220 }
+        : get().combatFlash,
+    });
+  },
+
+  stepBattle: () => {
+    const { activeBattle } = get();
+    if (!activeBattle || activeBattle.outcome !== 'ongoing') return;
+    set({ activeBattle: advanceBattleStep(activeBattle) });
+  },
+
+  retreatBattle: () => {
+    const { activeBattle, runtime, effects } = get();
+    if (!activeBattle || activeBattle.outcome !== 'ongoing') return;
+    const res = finalizeBattleRetreat(runtime, activeBattle);
+    const now = Date.now();
+    const nextEffects = res.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), res.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+    set({
+      runtime: res.runtime,
+      activeBattle: null,
+      effects: nextEffects,
+    });
+  },
+
+  finishBattle: () => {
+    const { activeBattle, runtime, project, effects } = get();
+    if (!activeBattle || activeBattle.outcome === 'ongoing') return;
+
+    const res =
+      activeBattle.outcome === 'victory'
+        ? finalizeBattleVictory(runtime, project, activeBattle)
+        : finalizeBattleDefeat(runtime, activeBattle);
+
+    const now = Date.now();
+    const nextEffects = res.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), res.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+
+    set({
+      runtime: res.runtime,
+      activeBattle: null,
+      effects: nextEffects,
+      combatFlash: res.combatFlashPos
+        ? { floor: res.runtime.currentFloor, pos: res.combatFlashPos, until: now + 220 }
+        : get().combatFlash,
+    });
+  },
+
+  showWarningMessage: (text) => {
+    const { runtime } = get();
+    set({
+      runtime: {
+        ...runtime,
+        lastMessage: {
+          id: Date.now(),
+          text,
+          tone: 'warning',
+        },
+      },
+    });
+  },
+
+  applyDeveloperCheat: (payload) => {
+    const { runtime, project } = get();
+    const targetFloorDef =
+      project.floors.find((f) => f.floorNumber === payload.targetFloor) ??
+      project.floors.find((f) => f.floorNumber === runtime.currentFloor) ??
+      project.floors[0];
+
+    const floorChanged = targetFloorDef && targetFloorDef.floorNumber !== runtime.currentFloor;
+    const nextFloorNumber = targetFloorDef ? targetFloorDef.floorNumber : runtime.currentFloor;
+    const nextFloorGrids = { ...runtime.floorGrids };
+    if (targetFloorDef && !nextFloorGrids[nextFloorNumber]) {
+      nextFloorGrids[nextFloorNumber] = cloneGrid(targetFloorDef.grid);
+    }
+
+    let nextPos = runtime.hero.pos;
+    if (floorChanged && targetFloorDef) {
+      const dynStairs = runtime.floorStairs?.[nextFloorNumber];
+      nextPos =
+        nextFloorNumber === project.config.startFloor
+          ? { ...project.config.startPos }
+          : dynStairs?.downStairPos
+            ? { ...dynStairs.downStairPos }
+            : dynStairs?.upStairPos
+              ? { ...dynStairs.upStairPos }
+              : targetFloorDef.downStairPos
+                ? { ...targetFloorDef.downStairPos }
+                : targetFloorDef.upStairPos
+                  ? { ...targetFloorDef.upStairPos }
+                  : { x: 5, y: 8 };
+    }
+
+    const visitedFloors = runtime.visitedFloors.includes(nextFloorNumber)
+      ? runtime.visitedFloors
+      : [...runtime.visitedFloors, nextFloorNumber].sort((a, b) => a - b);
+
+    const nextHp = Math.max(1, Math.floor(payload.hp));
+    const nextFlags = payload.flags
+      ? { ...(runtime.flags ?? {}), ...payload.flags }
+      : { ...(runtime.flags ?? {}) };
+
+    const updatedRt: GameRuntimeState = {
+      ...runtime,
+      currentFloor: nextFloorNumber,
+      visitedFloors,
+      floorGrids: nextFloorGrids,
+      flags: nextFlags,
+      status: runtime.status === 'gameover' ? 'playing' : runtime.status,
+      hero: {
+        ...runtime.hero,
+        pos: nextPos,
+        hp: nextHp,
+        atk: Math.max(0, Math.floor(payload.atk)),
+        def: Math.max(0, Math.floor(payload.def)),
+        critRate: clampCritRate(payload.critRate),
+        critDamage: clampCritDamage(payload.critDamage),
+        gold: Math.max(0, Math.floor(payload.gold)),
+        exp: Math.max(0, Math.floor(payload.exp)),
+        keys: {
+          yellow: Math.max(0, Math.floor(payload.keys.yellow)),
+          blue: Math.max(0, Math.floor(payload.keys.blue)),
+          red: Math.max(0, Math.floor(payload.keys.red)),
+        },
+        tools: {
+          monsterBook: Boolean(payload.tools.monsterBook),
+          teleporter: Boolean(payload.tools.teleporter),
+        },
+        statuses: {
+          poisonLevel: payload.poisonLevel,
+          extra: [...payload.extraStatuses],
+        },
+      },
+      lastMessage: {
+        id: Date.now(),
+        text: `已套用開發者作弊參數（${nextFloorNumber}F · HP ${nextHp} / ATK ${payload.atk} / DEF ${payload.def}）！`,
+        tone: 'success',
+      },
+    };
+
+    const gateCheck = applyAutoOpenIronGates(updatedRt, project);
+
+    set({
+      activeBattle: null,
+      runtime: gateCheck.runtime,
+      playScreen: 'playing',
+    });
+  },
+
+  restartGame: () => {
+    const { project } = get();
+    set({
+      runtime: createInitialRuntime(project),
+      playScreen: 'playing',
+      activeBattle: null,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+
+  restartGameSameSeed: () => {
+    const { project, runtime } = get();
+    const parsed = runtime.runSeed ? parseSeedCode(runtime.runSeed) : null;
+    const nextRuntime = parsed
+      ? createInitialRuntime(project, { seed: parsed.numericSeed })
+      : createInitialRuntime(project);
+    set({
+      runtime: parsed
+        ? {
+            ...nextRuntime,
+            lastMessage: {
+              id: Date.now(),
+              text: `已使用相同生成碼（${parsed.normalizedCode}）重新開始，正位於 0F 地面層 · 魔塔廣場。`,
+              tone: 'info',
+            },
+          }
+        : nextRuntime,
+      playScreen: 'playing',
+      activeBattle: null,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+
+  teleportFloor: (floorNumber) => {
+    const { runtime, project } = get();
+    const next = teleportToFloor(runtime, project, floorNumber);
+    set({ runtime: next, activeBattle: null, isTeleporterOpen: false });
+  },
+
+  buyShopStat: (stat) => {
+    const { runtime, project } = get();
+    const next = purchaseShopUpgrade(runtime, project, stat);
+    const gateCheck = applyAutoOpenIronGates(next, project);
+    set({ runtime: gateCheck.runtime });
+  },
+
+  buyShopCurePoison: () => {
+    const { runtime, project } = get();
+    const next = purchaseShopCurePoison(runtime, project);
+    set({ runtime: next });
+  },
+
+  startQuickTest: (floorNumber, heroStats) => {
+    const { project } = get();
+    const runtime = createInitialRuntime(project, {
+      floorNumber,
+      heroStats,
+      isTestSession: true,
+    });
+    set({
+      runtime,
+      mode: 'play',
+      playScreen: 'playing',
+      activeBattle: null,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+
+  saveToSlot: (slotId) => {
+    const { runtime, project, saveSlots } = get();
+    const floorDef = project.floors.find((f) => f.floorNumber === runtime.currentFloor);
+    const clonedRuntime: GameRuntimeState = JSON.parse(JSON.stringify(runtime));
+    const slot: SaveSlot = {
+      slotId,
+      savedAt: new Date().toISOString(),
+      floorName: floorDef?.name ?? `第 ${runtime.currentFloor} 層`,
+      floorNumber: runtime.currentFloor,
+      runSeed: runtime.runSeed ?? null,
+      heroSummary: {
+        hp: runtime.hero.hp,
+        atk: runtime.hero.atk,
+        def: runtime.hero.def,
+        gold: runtime.hero.gold,
+      },
+      runtime: clonedRuntime,
+    };
+    const nextSlots = { ...saveSlots, [slotId]: slot };
+    persistSaveSlots(nextSlots);
+    set({ saveSlots: nextSlots });
+  },
+
+  loadFromSlot: (slotId) => {
+    const { saveSlots } = get();
+    const slot = saveSlots[slotId];
+    if (!slot) return;
+    const clonedRuntime: GameRuntimeState = JSON.parse(JSON.stringify(slot.runtime));
+    const legacy = clonedRuntime.hero.statuses as
+      | { poisonLevel?: number; poisoned?: boolean; extra?: string[] }
+      | undefined;
+    const level =
+      typeof legacy?.poisonLevel === 'number'
+        ? Math.min(3, Math.max(0, legacy.poisonLevel))
+        : legacy?.poisoned
+          ? 1
+          : 0;
+    clonedRuntime.hero.statuses = {
+      poisonLevel: level as 0 | 1 | 2 | 3,
+      extra: Array.isArray(legacy?.extra) ? legacy.extra : [],
+    };
+    if (!clonedRuntime.hero.tools) {
+      clonedRuntime.hero.tools = { monsterBook: false, teleporter: false };
+    }
+    if (!clonedRuntime.floorStairs) {
+      clonedRuntime.floorStairs = {};
+    }
+    if (clonedRuntime.runSeed === undefined) {
+      clonedRuntime.runSeed = slot.runSeed ?? null;
+    }
+    if (!clonedRuntime.flags) clonedRuntime.flags = {};
+    if (!clonedRuntime.variables) clonedRuntime.variables = {};
+    if (!clonedRuntime.openedGates) clonedRuntime.openedGates = [];
+    set({
+      runtime: clonedRuntime,
+      mode: 'play',
+      playScreen: 'playing',
+      activeBattle: null,
+      isSaveLoadOpen: false,
+      isShopOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+
+  deleteSlot: (slotId) => {
+    const { saveSlots } = get();
+    const nextSlots = { ...saveSlots };
+    delete nextSlots[slotId];
+    persistSaveSlots(nextSlots);
+    set({ saveSlots: nextSlots });
+  },
+
+  paintCell: (floorNumber, x, y, cellId) => {
+    const { project, runtime } = get();
+    const floorIdx = project.floors.findIndex((f) => f.floorNumber === floorNumber);
+    if (floorIdx === -1) return;
+
+    const targetFloor = project.floors[floorIdx];
+    if (y < 0 || y >= targetFloor.grid.length || x < 0 || x >= targetFloor.grid[0].length) return;
+    if (targetFloor.grid[y][x] === cellId) return;
+
+    const nextFloorGrid = cloneGrid(targetFloor.grid);
+    nextFloorGrid[y][x] = cellId;
+
+    const nextFloorDef: FloorDef = {
+      ...targetFloor,
+      grid: nextFloorGrid,
+      ...(cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+      ...(cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+    };
+
+    const nextFloors = [...project.floors];
+    nextFloors[floorIdx] = nextFloorDef;
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+
+    // Live sync into Play Mode runtime grid so switching back takes effect immediately
+    const nextRuntimeGrids = { ...runtime.floorGrids };
+    if (nextRuntimeGrids[floorNumber]) {
+      const rtGrid = cloneGrid(nextRuntimeGrids[floorNumber]);
+      if (y < rtGrid.length && x < rtGrid[0].length) {
+        rtGrid[y][x] = cellId;
+        nextRuntimeGrids[floorNumber] = rtGrid;
+      }
+    }
+
+    const nextRuntimeStairs = { ...(runtime.floorStairs ?? {}) };
+    if (cellId === 'stairs_up' || cellId === 'stairs_down') {
+      const existing = nextRuntimeStairs[floorNumber] ?? {
+        upStairPos: nextFloorDef.upStairPos,
+        downStairPos: nextFloorDef.downStairPos,
+      };
+      nextRuntimeStairs[floorNumber] = {
+        ...existing,
+        ...(cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+        ...(cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+      };
+    }
+
+    set({
+      project: nextProject,
+      runtime: { ...runtime, floorGrids: nextRuntimeGrids, floorStairs: nextRuntimeStairs },
+    });
+  },
+
+  setStartPos: (floorNumber, pos) => {
+    const { project } = get();
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      config: {
+        ...project.config,
+        startFloor: floorNumber,
+        startPos: { ...pos },
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  setFloorStairPos: (floorNumber, which, pos) => {
+    const { project } = get();
+    const nextFloors = project.floors.map((f) =>
+      f.floorNumber === floorNumber ? { ...f, [which]: { ...pos } } : f,
+    );
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  addFloor: (name) => {
+    const { project, runtime } = get();
+    const maxNum = project.floors.reduce((m, f) => Math.max(m, f.floorNumber), 0);
+    const nextNum = maxNum + 1;
+    const grid = createBlankGrid(project.config.gridWidth, project.config.gridHeight);
+    // Place helpful default stairs_down on newly added floor
+    const midX = Math.floor(project.config.gridWidth / 2);
+    const botY = project.config.gridHeight - 2;
+    grid[botY][midX] = 'stairs_down';
+
+    const newFloor: FloorDef = {
+      floorNumber: nextNum,
+      name: name?.trim() || `第 ${nextNum} 層`,
+      grid,
+      upStairPos: { x: midX, y: 1 },
+      downStairPos: { x: midX, y: botY },
+    };
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: [...project.floors, newFloor].sort((a, b) => a.floorNumber - b.floorNumber),
+    };
+    persistProject(nextProject);
+
+    set({
+      project: nextProject,
+      editingFloorNumber: nextNum,
+      runtime: {
+        ...runtime,
+        floorGrids: {
+          ...runtime.floorGrids,
+          [nextNum]: cloneGrid(grid),
+        },
+      },
+    });
+  },
+
+  deleteFloor: (floorNumber) => {
+    const { project, runtime, editingFloorNumber } = get();
+    if (project.floors.length <= 1) return;
+
+    const nextFloors = project.floors.filter((f) => f.floorNumber !== floorNumber);
+    const fallbackFloor = nextFloors[0].floorNumber;
+
+    const nextConfig =
+      project.config.startFloor === floorNumber
+        ? { ...project.config, startFloor: fallbackFloor }
+        : project.config;
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      config: nextConfig,
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+
+    const nextRuntime =
+      runtime.currentFloor === floorNumber
+        ? createInitialRuntime(nextProject)
+        : {
+            ...runtime,
+            visitedFloors: runtime.visitedFloors.filter((n) => n !== floorNumber),
+          };
+
+    set({
+      project: nextProject,
+      runtime: nextRuntime,
+      editingFloorNumber: editingFloorNumber === floorNumber ? fallbackFloor : editingFloorNumber,
+    });
+  },
+
+  renameFloor: (floorNumber, name) => {
+    const { project } = get();
+    const nextFloors = project.floors.map((f) =>
+      f.floorNumber === floorNumber ? { ...f, name } : f,
+    );
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  updateConfig: (updater) => {
+    const { project } = get();
+    const nextConfig = updater(project.config);
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      config: nextConfig,
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  upsertMonster: (monster) => {
+    const { project } = get();
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      monsters: {
+        ...project.monsters,
+        [monster.id]: { ...monster, traits: [...monster.traits] },
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  duplicateMonster: (monsterId) => {
+    const { project } = get();
+    const src = project.monsters[monsterId];
+    if (!src) return null;
+
+    let idx = 2;
+    let newId = `${monsterId}_copy`;
+    while (project.monsters[newId]) {
+      newId = `${monsterId}_copy${idx++}`;
+    }
+
+    const copy: MonsterDef = {
+      ...src,
+      id: newId,
+      name: `${src.name} (複製)`,
+      traits: [...src.traits],
+      isBoss: false,
+    };
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      monsters: {
+        ...project.monsters,
+        [newId]: copy,
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+    return copy;
+  },
+
+  deleteMonster: (monsterId) => {
+    const { project, runtime, editorTool } = get();
+    if (!project.monsters[monsterId]) return;
+
+    const nextMonsters = { ...project.monsters };
+    delete nextMonsters[monsterId];
+
+    const targetCellId = `monster:${monsterId}`;
+    const scrubGrid = (grid: CellId[][]) =>
+      grid.map((row) => row.map((c) => (c === targetCellId ? 'floor' : c)));
+
+    const nextFloors = project.floors.map((f) => ({
+      ...f,
+      grid: scrubGrid(f.grid),
+    }));
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      monsters: nextMonsters,
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+
+    const nextRuntimeGrids: Record<number, CellId[][]> = {};
+    for (const [fNum, grid] of Object.entries(runtime.floorGrids)) {
+      nextRuntimeGrids[Number(fNum)] = scrubGrid(grid);
+    }
+
+    set({
+      project: nextProject,
+      runtime: { ...runtime, floorGrids: nextRuntimeGrids },
+      editorTool:
+        editorTool.kind === 'paint' && editorTool.cellId === targetCellId
+          ? { kind: 'paint', cellId: 'floor' }
+          : editorTool,
+    });
+  },
+
+  upsertItem: (item) => {
+    const { project } = get();
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      items: {
+        ...project.items,
+        [item.id]: { ...item, effect: { ...item.effect } },
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  importProjectJson: (jsonString) => {
+    try {
+      const parsed = JSON.parse(jsonString);
+      const res = validateTowerProject(parsed);
+      if (!res.valid || !res.data) {
+        return { ok: false, errors: res.errors };
+      }
+      persistProject(res.data);
+      set({
+        project: res.data,
+        runtime: createInitialRuntime(res.data),
+        editingFloorNumber: res.data.floors[0]?.floorNumber ?? 1,
+        activeBattle: null,
+        isShopOpen: false,
+        isTeleporterOpen: false,
+        effects: [],
+        combatFlash: null,
+      });
+      return { ok: true, errors: [] };
+    } catch (e) {
+      return {
+        ok: false,
+        errors: [`JSON 語法解析失敗：${e instanceof Error ? e.message : String(e)}`],
+      };
+    }
+  },
+
+  resetToDefaultProject: () => {
+    const fresh = createDefaultTowerProject();
+    persistProject(fresh);
+    set({
+      project: fresh,
+      runtime: createInitialRuntime(fresh),
+      editingFloorNumber: fresh.floors[0]?.floorNumber ?? 1,
+      activeBattle: null,
+      isShopOpen: false,
+      isTeleporterOpen: false,
+      effects: [],
+      combatFlash: null,
+    });
+  },
+}));

@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+:root {
+  --bg-abyss: #0c0e13;
+  --bg-stone: #141820;
+  --bg-panel: #1b202b;
+  --bg-elevated: #232a38;
+  --border-stone: #2f3849;
+  --border-brass: #7c6438;
+  --accent-gold: #d8a94b;
+  --accent-gold-bright: #f2ca74;
+  --text-parchment: #ebe4d3;
+  --text-muted: #98a1b2;
+  --danger-crimson: #e05353;
+  --safe-emerald: #44b878;
+  --warn-amber: #e29b38;
+  --key-yellow: #f0c239;
+  --key-blue: #4c9ef0;
+  --key-red: #e05252;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-abyss);
+    color: var(--text-parchment);
+  }
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Subtle forged stone RPG frame with inner bevel */
+.rpg-panel {
+  background: linear-gradient(180deg, #1d222e 0%, #151922 100%);
+  border: 1px solid #30394a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 6px 18px rgba(0, 0, 0, 0.38);
+}
+
+.rpg-panel-brass {
+  background: linear-gradient(180deg, #202532 0%, #161a24 100%);
+  border: 1px solid #6b5632;
+  box-shadow:
+    inset 0 1px 0 rgba(242, 202, 116, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.rpg-inset {
+  background: #10131a;
+  border: 1px solid #262e3d;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+
+.rpg-btn {
+  background: linear-gradient(180deg, #2a3242 0%, #1f2633 100%);
+  border: 1px solid #3b465c;
+  color: var(--text-parchment);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+
+.rpg-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #343f54 0%, #262e3e 100%);
+  border-color: #5a6985;
+}
+
+.rpg-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rpg-btn-gold {
+  background: linear-gradient(180deg, #b88a34 0%, #8e6721 100%);
+  border: 1px solid #d8a94b;
+  color: #12100b;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 241, 200, 0.35);
+  transition: filter 120ms ease, transform 80ms ease;
+}
+
+.rpg-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.rpg-btn-gold:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Custom dark scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #10131a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f3849;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #46536b;
+}
