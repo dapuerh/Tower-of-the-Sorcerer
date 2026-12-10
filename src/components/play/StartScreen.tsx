@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import {
   Download,
+  Feather,
   Flame,
   Hash,
   LogOut,
@@ -18,17 +19,25 @@ import type { GameDifficulty } from '../../types/schema';
 
 const DIFFICULTY_META: Record<
   GameDifficulty,
-  { label: string; tagline: string; detail: string }
+  { label: string; tagline: string; detail: string; accentClass: string }
 > = {
+  easy: {
+    label: '簡單',
+    tagline: '輕鬆探索成長',
+    detail: '每層怪物數量明顯減少，攻防寶石、暴傷寶石與血瓶大幅增加，適合輕鬆體驗全塔劇情。',
+    accentClass: 'text-[#86caff]',
+  },
   normal: {
     label: '一般',
-    tagline: '標準探索節奏',
-    detail: '怪物配置適中，每層寶石與藥水補給充裕，適合完整體驗攻略與路線規劃。',
+    tagline: '經典平衡挑戰',
+    detail: '怪物密度與寶石藥水補給平衡配置，中後期與雙 BOSS 兼具路線策略與穩健通關體驗。',
+    accentClass: 'text-[#8ee6b3]',
   },
   hard: {
     label: '困難',
-    tagline: '高壓戰術挑戰',
-    detail: '每層怪物大幅增加（約 +40% 以上），攻防寶石與藥水補給縮減，須精算戰鬥路線與商店成長。',
+    tagline: '高壓戰術硬核',
+    detail: '每層怪物大幅增加，攻防寶石與藥水補給顯著縮減，須精算戰鬥順序與商店成長。',
+    accentClass: 'text-[#f89b9b]',
   },
 };
 
@@ -162,27 +171,35 @@ export function StartScreen() {
         {/* Difficulty Selector */}
         <div
           id="difficulty-selector"
-          className="relative flex w-full max-w-[340px] flex-col gap-2 rounded-lg border border-[#323b4d] bg-[#10141d]/90 p-3"
+          className="relative flex w-full max-w-[360px] flex-col gap-2 rounded-lg border border-[#323b4d] bg-[#10141d]/90 p-3"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#b8c2d6]">
             <span>選擇難度</span>
-            <span
-              className={
-                selectedDifficulty === 'hard'
-                  ? 'text-[#f89b9b]'
-                  : 'text-[#8ee6b3]'
-              }
-            >
+            <span className={DIFFICULTY_META[selectedDifficulty].accentClass}>
               {DIFFICULTY_META[selectedDifficulty].tagline}
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              id="btn-difficulty-easy"
+              type="button"
+              onClick={() => setSelectedDifficulty('easy')}
+              aria-pressed={selectedDifficulty === 'easy'}
+              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
+                selectedDifficulty === 'easy'
+                  ? 'border-[#4ea8e0] bg-[#13293d] text-[#9ad4ff] shadow-[0_0_12px_rgba(78,168,224,0.28)]'
+                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#3e5a78] hover:text-[#cfe7ff]'
+              }`}
+            >
+              <Feather className="h-3.5 w-3.5" />
+              簡單
+            </button>
             <button
               id="btn-difficulty-normal"
               type="button"
               onClick={() => setSelectedDifficulty('normal')}
               aria-pressed={selectedDifficulty === 'normal'}
-              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-bold tracking-wider transition-all ${
+              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
                 selectedDifficulty === 'normal'
                   ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0] shadow-[0_0_12px_rgba(75,168,119,0.28)]'
                   : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#46526b] hover:text-[#dce3f0]'
@@ -196,7 +213,7 @@ export function StartScreen() {
               type="button"
               onClick={() => setSelectedDifficulty('hard')}
               aria-pressed={selectedDifficulty === 'hard'}
-              className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-bold tracking-wider transition-all ${
+              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
                 selectedDifficulty === 'hard'
                   ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0] shadow-[0_0_12px_rgba(196,84,84,0.3)]'
                   : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#5e3a40] hover:text-[#f0c7c7]'
@@ -306,8 +323,19 @@ export function StartScreen() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    onClick={() => setSelectedDifficulty('easy')}
+                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
+                      selectedDifficulty === 'easy'
+                        ? 'border-[#4ea8e0] bg-[#13293d] text-[#9ad4ff]'
+                        : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'
+                    }`}
+                  >
+                    簡單
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSelectedDifficulty('normal')}
-                    className={`rounded border px-2.5 py-0.5 text-[11px] font-bold ${
+                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
                       selectedDifficulty === 'normal'
                         ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0]'
                         : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'
@@ -318,7 +346,7 @@ export function StartScreen() {
                   <button
                     type="button"
                     onClick={() => setSelectedDifficulty('hard')}
-                    className={`rounded border px-2.5 py-0.5 text-[11px] font-bold ${
+                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
                       selectedDifficulty === 'hard'
                         ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0]'
                         : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'

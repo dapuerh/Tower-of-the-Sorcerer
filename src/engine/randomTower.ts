@@ -1008,7 +1008,9 @@ interface DifficultyGenerationProfile {
   corridorMonsterMin: number;
   corridorMonsterMax: number;
   stubMonsterChance: number;
+  deadEndRewardGuardChance: number;
   extraDeadEndMonsterChance: number;
+  roomDoorMonsterChance: number;
   smallRoomMonsterChance: number;
   largeRoomMonsterMin: number;
   largeRoomMonsterMax: number;
@@ -1016,47 +1018,75 @@ interface DifficultyGenerationProfile {
   redGemBonusChance: number;
   blueGemBase: number;
   blueGemBonusChance: number;
-  yellowGemChance: number;
+  yellowGemBase: number;
+  yellowGemBonusChance: number;
   potionBase: number;
   potionBonusChance: number;
 }
 
 const DIFFICULTY_PROFILES: Record<GameDifficulty, DifficultyGenerationProfile> = {
-  /** 一般難度：平衡每層怪物與屬性道具，中後期與 51F / -1F 雙 BOSS 皆具真實挑戰且穩健可通關 */
+  /** 簡單難度：每層怪物明顯減少（約 -35%），攻防寶石、暴傷寶石與血瓶大幅增加，適合輕鬆體驗全塔探索 */
+  easy: {
+    corridorClearPassChance: 0.28,
+    corridorMonsterMin: 1,
+    corridorMonsterMax: 2,
+    stubMonsterChance: 0.16,
+    deadEndRewardGuardChance: 0.45,
+    extraDeadEndMonsterChance: 0.1,
+    roomDoorMonsterChance: 0.68,
+    smallRoomMonsterChance: 0.32,
+    largeRoomMonsterMin: 1,
+    largeRoomMonsterMax: 1,
+    redGemBase: 4,
+    redGemBonusChance: 0.5,
+    blueGemBase: 4,
+    blueGemBonusChance: 0.5,
+    yellowGemBase: 1,
+    yellowGemBonusChance: 0.5,
+    potionBase: 4,
+    potionBonusChance: 0.2,
+  },
+  /** 一般難度：對應新版寶石數值（+1/+3）平衡每層怪物與面板屬性補給，中後期與雙 BOSS 兼具挑戰與穩健通關體驗 */
   normal: {
     corridorClearPassChance: 0.1,
     corridorMonsterMin: 1,
     corridorMonsterMax: 3,
     stubMonsterChance: 0.4,
-    extraDeadEndMonsterChance: 0.32,
+    deadEndRewardGuardChance: 1.0,
+    extraDeadEndMonsterChance: 0.34,
+    roomDoorMonsterChance: 0.94,
     smallRoomMonsterChance: 0.6,
     largeRoomMonsterMin: 1,
     largeRoomMonsterMax: 2,
-    redGemBase: 1,
-    redGemBonusChance: 0.9,
-    blueGemBase: 1,
-    blueGemBonusChance: 0.9,
-    yellowGemChance: 0.85,
-    potionBase: 2,
-    potionBonusChance: 0.9,
+    redGemBase: 2,
+    redGemBonusChance: 0.6,
+    blueGemBase: 2,
+    blueGemBonusChance: 0.6,
+    yellowGemBase: 1,
+    yellowGemBonusChance: 0.0,
+    potionBase: 3,
+    potionBonusChance: 0.0,
   },
-  /** 困難難度：每層怪物大幅增加（約 +44%），且攻防寶石、暴傷寶石與血瓶明顯縮減，極度考驗路線與商店精算 */
+  /** 困難難度：每層怪物大幅增加（約 +42%），攻防寶石、暴傷寶石與血瓶明顯縮減，極度考驗路線規劃與商店精算 */
   hard: {
     corridorClearPassChance: 0.04,
     corridorMonsterMin: 2,
     corridorMonsterMax: 5,
     stubMonsterChance: 0.78,
-    extraDeadEndMonsterChance: 0.72,
+    deadEndRewardGuardChance: 1.0,
+    extraDeadEndMonsterChance: 0.74,
+    roomDoorMonsterChance: 0.96,
     smallRoomMonsterChance: 0.92,
     largeRoomMonsterMin: 2,
     largeRoomMonsterMax: 3,
     redGemBase: 1,
-    redGemBonusChance: 0.5,
+    redGemBonusChance: 0.6,
     blueGemBase: 1,
-    blueGemBonusChance: 0.5,
-    yellowGemChance: 0.5,
+    blueGemBonusChance: 0.6,
+    yellowGemBase: 0,
+    yellowGemBonusChance: 0.5,
     potionBase: 2,
-    potionBonusChance: 0.45,
+    potionBonusChance: 0.2,
   },
 };
 
@@ -1970,9 +2000,11 @@ export function generateRandomTower(
         grid[tip.y][tip.x] = rewardItem;
         deadEndCombos.push('door_item');
       } else {
-        // 怪物 + 道具
-        const m = pickFloorMonster();
-        if (m) grid[entrance.y][entrance.x] = `monster:${m.id}`;
+        // 怪物 + 道具（簡單難度可降低駐守機率）
+        if (rng() < diffProfile.deadEndRewardGuardChance) {
+          const m = pickFloorMonster();
+          if (m) grid[entrance.y][entrance.x] = `monster:${m.id}`;
+        }
         grid[tip.y][tip.x] = rewardItem;
         deadEndCombos.push('monster_item');
       }
@@ -2072,7 +2104,10 @@ export function generateRandomTower(
       );
       const maxByLen = Math.max(
         diffProfile.corridorMonsterMin,
-        Math.floor(corridorCandidates.length / (difficulty === 'hard' ? 3 : 4)),
+        Math.floor(
+          corridorCandidates.length /
+            (difficulty === 'hard' ? 3 : difficulty === 'easy' ? 6 : 4),
+        ),
       );
       const targetCorridorMonsters = randInt(
         rng,
@@ -2131,7 +2166,7 @@ export function generateRandomTower(
         }
         reserved.add(keyOf(dw));
         doorGuardedRooms++;
-      } else if (roll < 0.94 && floorMonsterPool.length > 0) {
+      } else if (roll < diffProfile.roomDoorMonsterChance && floorMonsterPool.length > 0) {
         const m = pickFloorMonster();
         if (m) {
           grid[dw.y][dw.x] = `monster:${m.id}`;
@@ -2269,10 +2304,14 @@ export function generateRandomTower(
 
     const yellowGemId =
       fNum >= 26 && project.items.gem_yellow_large ? 'gem_yellow_large' : 'gem_yellow';
-    if (project.items[yellowGemId] && rng() < diffProfile.yellowGemChance) {
-      placeOnCandidates(shuffledLockedRoom, `item:${yellowGemId}`) ??
+    const floorYellowGemCap =
+      diffProfile.yellowGemBase + (rng() < diffProfile.yellowGemBonusChance ? 1 : 0);
+    for (let i = 0; i < floorYellowGemCap && project.items[yellowGemId]; i++) {
+      const placed =
+        placeOnCandidates(shuffledLockedRoom, `item:${yellowGemId}`) ??
         placeOnCandidates(shuffledRoomInterior, `item:${yellowGemId}`) ??
         placeOnCandidates(shuffledAllOpen, `item:${yellowGemId}`);
+      if (!placed) break;
     }
 
     while (potionsPlaced < floorPotionCap && project.items[potionId]) {

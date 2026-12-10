@@ -163,7 +163,8 @@ export function createInitialRuntime(
     teleporter: Boolean(overrides?.isTestSession),
   };
 
-  const diffLabel = difficulty === 'hard' ? '困難' : '一般';
+  const diffLabel =
+    difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
 
   return {
     hero: {

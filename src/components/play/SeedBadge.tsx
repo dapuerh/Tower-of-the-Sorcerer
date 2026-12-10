@@ -57,7 +57,12 @@ export function SeedBadge({ runSeed, difficulty = 'normal', compact = false }: S
     }
   };
 
-  const isHard = difficulty === 'hard';
+  const diffMeta =
+    difficulty === 'easy'
+      ? { label: '簡單', cls: 'bg-[#3da8ff]/20 text-[#86caff]' }
+      : difficulty === 'hard'
+        ? { label: '困難', cls: 'bg-[#e05353]/20 text-[#f79494]' }
+        : { label: '一般', cls: 'bg-[#44b878]/20 text-[#7fe3ab]' };
 
   return (
     <div
@@ -69,13 +74,9 @@ export function SeedBadge({ runSeed, difficulty = 'normal', compact = false }: S
       <div className="flex min-w-0 items-center gap-1">
         <span
           id="hud-difficulty-badge"
-          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-            isHard
-              ? 'bg-[#e05353]/20 text-[#f79494]'
-              : 'bg-[#44b878]/20 text-[#7fe3ab]'
-          }`}
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${diffMeta.cls}`}
         >
-          {isHard ? '困難' : '一般'}
+          {diffMeta.label}
         </span>
         <span className={`shrink-0 text-[#9ec4f0] ${compact ? 'hidden sm:inline' : ''}`}>
           生成碼

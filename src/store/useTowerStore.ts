@@ -231,7 +231,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!parsed) return false;
     const { project, selectedDifficulty } = get();
     const difficulty = overrideDifficulty ?? selectedDifficulty;
-    const diffLabel = difficulty === 'hard' ? '困難' : '一般';
+    const diffLabel =
+      difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
     const nextRuntime = createInitialRuntime(project, {
       seed: parsed.numericSeed,
       difficulty,
@@ -552,7 +553,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   restartGameSameSeed: () => {
     const { project, runtime, selectedDifficulty } = get();
     const difficulty = runtime.difficulty ?? selectedDifficulty;
-    const diffLabel = difficulty === 'hard' ? '困難' : '一般';
+    const diffLabel =
+      difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
     const parsed = runtime.runSeed ? parseSeedCode(runtime.runSeed) : null;
     const nextRuntime = parsed
       ? createInitialRuntime(project, { seed: parsed.numericSeed, difficulty })
