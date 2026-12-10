@@ -3,7 +3,7 @@
   "meta": {
     "title": "終焉魔塔（15×15 · 53 層完整版）",
     "description": "共 53 層（-1F 隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、51F 固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
-    "updatedAt": "2026-12-10T16:25:20.643Z"
+    "updatedAt": "2026-12-10T17:00:15.303Z"
   },
   "config": {
     "gridWidth": 15,
@@ -1004,44 +1004,44 @@
       "name": "紅寶石",
       "category": "gem",
       "effect": {
-        "atk": 2
+        "atk": 1
       },
       "color": "#eb4d55",
       "spriteKey": "gem_red",
-      "description": "永久提升 2 點攻擊力"
+      "description": "永久提升 1 點攻擊力"
     },
     "gem_blue": {
       "id": "gem_blue",
       "name": "藍寶石",
       "category": "gem",
       "effect": {
-        "def": 2
+        "def": 1
       },
       "color": "#3f8cf5",
       "spriteKey": "gem_blue",
-      "description": "永久提升 2 點防禦力"
+      "description": "永久提升 1 點防禦力"
     },
     "gem_ruby": {
       "id": "gem_ruby",
       "name": "大紅寶石",
       "category": "gem",
       "effect": {
-        "atk": 4
+        "atk": 3
       },
       "color": "#ff3b5c",
       "spriteKey": "gem_ruby",
-      "description": "永久提升4 點攻擊力"
+      "description": "永久提升3 點攻擊力"
     },
     "gem_sapphire": {
       "id": "gem_sapphire",
       "name": "大藍寶石",
       "category": "gem",
       "effect": {
-        "def": 4
+        "def": 3
       },
       "color": "#3da8ff",
       "spriteKey": "gem_sapphire",
-      "description": "永久提升 4 點防禦力"
+      "description": "永久提升 3 點防禦力"
     },
     "gem_yellow": {
       "id": "gem_yellow",
