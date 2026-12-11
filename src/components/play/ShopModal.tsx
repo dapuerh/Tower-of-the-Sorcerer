@@ -6,15 +6,16 @@ import { SpritePreview } from '../common/SpritePreview';
 
 export function ShopModal() {
   const isOpen = useTowerStore((s) => s.isShopOpen);
+  const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
   const setShopOpen = useTowerStore((s) => s.setShopOpen);
   const shop = useTowerStore((s) => s.project.config.shop);
   const runtime = useTowerStore((s) => s.runtime);
   const buyShopStat = useTowerStore((s) => s.buyShopStat);
   const buyShopCurePoison = useTowerStore((s) => s.buyShopCurePoison);
 
-  // Hotkey Q to close/leave shop
+  // Hotkey Q to close/leave shop (disabled during AI Spectate)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || aiSpectateMode !== 'off') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -33,7 +34,7 @@ export function ShopModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, setShopOpen]);
+  }, [isOpen, aiSpectateMode, setShopOpen]);
 
   if (!isOpen) return null;
 

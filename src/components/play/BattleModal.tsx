@@ -23,6 +23,7 @@ function formatHeroStatus(poisonLevel: PoisonLevel): string {
 
 export function BattleModal() {
   const battle = useTowerStore((s) => s.activeBattle);
+  const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
   const stepBattle = useTowerStore((s) => s.stepBattle);
   const retreatBattle = useTowerStore((s) => s.retreatBattle);
   const finishBattle = useTowerStore((s) => s.finishBattle);
@@ -30,29 +31,41 @@ export function BattleModal() {
   // Automatic round-by-round combat ticker: hero -> monster -> hero -> monster...
   useEffect(() => {
     if (!battle) return;
+    // AI 觀戰暫停時同步暫停回合戰鬥推進
+    if (aiSpectateMode === 'paused') return;
+
+    const isAiRunning = aiSpectateMode === 'running';
 
     if (battle.outcome !== 'ongoing') {
       const doneTimer = window.setTimeout(() => {
         finishBattle();
-      }, 360);
+      }, isAiRunning ? 150 : 360);
       return () => window.clearTimeout(doneTimer);
     }
 
-    // Crisp classic Magic Tower pacing; slightly faster for high-HP boss battles
+    // Crisp classic Magic Tower pacing; slightly faster for high-HP boss battles or AI spectating
     const heroDmg = Math.max(1, battle.heroAtk - battle.monsterDef);
     const estTurns = Math.ceil(battle.monsterMaxHp / heroDmg);
-    const stepDelay = estTurns >= 14 ? 150 : estTurns >= 7 ? 220 : 280;
+    const stepDelay = isAiRunning
+      ? estTurns >= 14
+        ? 45
+        : 80
+      : estTurns >= 14
+        ? 150
+        : estTurns >= 7
+          ? 220
+          : 280;
 
     const timer = window.setTimeout(() => {
       stepBattle();
-    }, battle.turnCount === 0 ? 260 : stepDelay);
+    }, battle.turnCount === 0 ? (isAiRunning ? 90 : 260) : stepDelay);
 
     return () => window.clearTimeout(timer);
-  }, [battle, stepBattle, finishBattle]);
+  }, [battle, aiSpectateMode, stepBattle, finishBattle]);
 
-  // Keyboard shortcut: Q or Escape to retreat mid-battle
+  // Keyboard shortcut: Q or Escape to retreat mid-battle (disabled during AI Spectate)
   useEffect(() => {
-    if (!battle || battle.outcome !== 'ongoing') return;
+    if (!battle || battle.outcome !== 'ongoing' || aiSpectateMode !== 'off') return;
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'q' || e.key === 'Q' || e.key === 'Escape') {
@@ -64,7 +77,7 @@ export function BattleModal() {
 
     window.addEventListener('keydown', handleKey, true);
     return () => window.removeEventListener('keydown', handleKey, true);
-  }, [battle, retreatBattle]);
+  }, [battle, aiSpectateMode, retreatBattle]);
 
   if (!battle) return null;
 

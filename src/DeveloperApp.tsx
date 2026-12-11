@@ -18,6 +18,7 @@ import {
 import { JsonIOModal } from './components/common/JsonIOModal';
 import { EditorView } from './components/editor/EditorView';
 import { ManagerView } from './components/manager/ManagerView';
+import { AiAutoPlayOverlay } from './components/play/AiAutoPlayOverlay';
 import { PlayView } from './components/play/PlayView';
 import { SaveLoadModal } from './components/play/SaveLoadModal';
 import { ShopModal } from './components/play/ShopModal';
@@ -207,6 +208,7 @@ export function App() {
       <TeleporterModal />
       <JsonIOModal />
       <AssetManagerModal />
+      <AiAutoPlayOverlay />
     </div>
   );
 }

@@ -156,6 +156,12 @@ interface TowerStore {
   pendingHiddenFloorEntry: { dx: number; dy: number; targetFloor: number } | null;
   confirmHiddenFloorEntry: () => void;
   cancelHiddenFloorEntry: () => void;
+  aiSpectateMode: 'off' | 'running' | 'paused';
+  aiStatusText: string;
+  startAiAutoPlay: () => void;
+  togglePauseAiAutoPlay: () => void;
+  stopAiAutoPlay: () => void;
+  setAiStatusText: (text: string) => void;
   moveHero: (dx: number, dy: number) => void;
   stepBattle: () => void;
   retreatBattle: () => void;
@@ -323,11 +329,45 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   combatFlash: null,
   activeBattle: null,
   pendingHiddenFloorEntry: null,
+  aiSpectateMode: 'off',
+  aiStatusText: '',
 
   editingFloorNumber: initialProject.floors[0]?.floorNumber ?? 1,
   setEditingFloorNumber: (floorNumber) => set({ editingFloorNumber: floorNumber }),
   editorTool: { kind: 'paint', cellId: 'wall' },
   setEditorTool: (tool) => set({ editorTool: tool }),
+
+  startAiAutoPlay: () => {
+    if (IS_STANDARD_EDITION) return;
+    const { playScreen, runtime } = get();
+    if (playScreen !== 'playing' || runtime.status !== 'playing') return;
+    set({
+      mode: 'play',
+      aiSpectateMode: 'running',
+      aiStatusText: '正在規劃精準攻略路線…',
+      isMonsterBookOpen: false,
+      isTeleporterOpen: false,
+      isSaveLoadOpen: false,
+      isJsonModalOpen: false,
+      isAssetModalOpen: false,
+    });
+  },
+
+  togglePauseAiAutoPlay: () => {
+    const { aiSpectateMode } = get();
+    if (aiSpectateMode === 'off') return;
+    set({
+      aiSpectateMode: aiSpectateMode === 'running' ? 'paused' : 'running',
+      aiStatusText: aiSpectateMode === 'running' ? '已暫停 AI 自動遊玩' : '繼續執行精準路線攻略…',
+    });
+  },
+
+  stopAiAutoPlay: () => {
+    if (get().aiSpectateMode === 'off') return;
+    set({ aiSpectateMode: 'off', aiStatusText: '' });
+  },
+
+  setAiStatusText: (aiStatusText) => set({ aiStatusText }),
 
   cancelHiddenFloorEntry: () => set({ pendingHiddenFloorEntry: null }),
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Biohazard,
   BookOpen,
+  Bot,
   Coins,
   Compass,
   Download,
@@ -16,6 +17,7 @@ import {
   Sword,
   Trophy,
 } from 'lucide-react';
+import { IS_STANDARD_EDITION } from '../../config/edition';
 import { getPoisonStage } from '../../engine/gameLogic';
 import { useIsPortrait } from '../../hooks/useIsPortrait';
 import { useTowerStore } from '../../store/useTowerStore';
@@ -35,6 +37,8 @@ export function PlayView() {
   const runtime = useTowerStore((s) => s.runtime);
   const playScreen = useTowerStore((s) => s.playScreen);
   const activeBattle = useTowerStore((s) => s.activeBattle);
+  const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
+  const startAiAutoPlay = useTowerStore((s) => s.startAiAutoPlay);
   const pendingHiddenFloorEntry = useTowerStore((s) => s.pendingHiddenFloorEntry);
   const confirmHiddenFloorEntry = useTowerStore((s) => s.confirmHiddenFloorEntry);
   const cancelHiddenFloorEntry = useTowerStore((s) => s.cancelHiddenFloorEntry);
@@ -60,6 +64,7 @@ export function PlayView() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         playScreen !== 'playing' ||
+        aiSpectateMode !== 'off' ||
         activeBattle ||
         pendingHiddenFloorEntry ||
         isShopOpen ||
@@ -118,6 +123,7 @@ export function PlayView() {
   }, [
     playScreen,
     moveHero,
+    aiSpectateMode,
     activeBattle,
     pendingHiddenFloorEntry,
     isShopOpen,
@@ -563,26 +569,43 @@ export function PlayView() {
         {/* 4. Event / Status Message Banner */}
         {eventBannerNode}
 
-        {/* 5. Bottom-Right Restart & Return to Title Row */}
-        <div className="flex items-center justify-end gap-1.5">
-          <button
-            id="btn-restart-game"
-            type="button"
-            onClick={() => setConfirmRestartOpen(true)}
-            className="rpg-btn flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-[#b5bece]"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-[#e07a5f]" />
-            重新開始
-          </button>
-          <button
-            id="btn-return-title"
-            type="button"
-            onClick={() => setConfirmReturnTitleOpen(true)}
-            className="rpg-btn flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-[#b5bece]"
-          >
-            <Home className="h-3.5 w-3.5 text-[#9ec4f0]" />
-            返回標題
-          </button>
+        {/* 5. Bottom Row: Developer AI Auto-Play (bottom-left) + Restart & Return to Title (bottom-right) */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          {!IS_STANDARD_EDITION ? (
+            <button
+              id="btn-ai-autoplay"
+              type="button"
+              disabled={runtime.status !== 'playing' || aiSpectateMode !== 'off'}
+              onClick={startAiAutoPlay}
+              className="flex items-center justify-center gap-1 rounded-md border border-[#4ea8e0]/65 bg-[#13293d] px-2.5 py-1.5 text-xs font-bold text-[#9ad4ff] transition-colors hover:border-[#78c2f0] hover:bg-[#1a3954] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              AI自動遊玩(觀戰)
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <button
+              id="btn-restart-game"
+              type="button"
+              onClick={() => setConfirmRestartOpen(true)}
+              className="rpg-btn flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-[#b5bece]"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-[#e07a5f]" />
+              重新開始
+            </button>
+            <button
+              id="btn-return-title"
+              type="button"
+              onClick={() => setConfirmReturnTitleOpen(true)}
+              className="rpg-btn flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-[#b5bece]"
+            >
+              <Home className="h-3.5 w-3.5 text-[#9ec4f0]" />
+              返回標題
+            </button>
+          </div>
         </div>
 
         {victoryBannerNode}

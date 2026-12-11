@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Bot,
   Compass,
   Coins,
   Download,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Sword,
 } from 'lucide-react';
+import { IS_STANDARD_EDITION } from '../../config/edition';
 import { getEffectiveHeroCrit } from '../../engine/combat';
 import { useTowerStore } from '../../store/useTowerStore';
 import { SpritePreview } from '../common/SpritePreview';
@@ -25,6 +27,8 @@ interface HeroHudProps {
 
 export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps) {
   const runtime = useTowerStore((s) => s.runtime);
+  const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
+  const startAiAutoPlay = useTowerStore((s) => s.startAiAutoPlay);
   const setMonsterBookOpen = useTowerStore((s) => s.setMonsterBookOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
   const setSaveLoadOpen = useTowerStore((s) => s.setSaveLoadOpen);
@@ -277,6 +281,20 @@ export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps
           返回標題
         </button>
       </div>
+
+      {/* Developer-only AI Auto-Play (Spectate) trigger */}
+      {!IS_STANDARD_EDITION && (
+        <button
+          id="btn-ai-autoplay"
+          type="button"
+          disabled={runtime.status !== 'playing' || aiSpectateMode !== 'off'}
+          onClick={startAiAutoPlay}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[#4ea8e0]/65 bg-[#13293d] px-2.5 py-2 text-xs font-bold text-[#9ad4ff] transition-colors hover:border-[#78c2f0] hover:bg-[#1a3954] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Bot className="h-3.5 w-3.5" />
+          AI自動遊玩(觀戰)
+        </button>
+      )}
 
       {/* Virtual Directional Pad for Mouse / Touch */}
       <div className="rpg-inset flex flex-col items-center gap-1.5 rounded-md py-2">
