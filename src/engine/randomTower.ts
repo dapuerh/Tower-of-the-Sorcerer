@@ -1150,15 +1150,22 @@ export function generateRandomTower(
     // 固定樓層（-1F 隱藏地牢、0F 地面層、25F 賢者固定層、51F 魔王固定層）完整保留原佈局，不隨機覆寫！
     if (fNum <= 0 || floorDef.fixed) {
       const cloned = cloneGrid(floorDef.grid);
+      const isHiddenNoExitFloor = fNum < 0 || Boolean(floorDef.hidden);
       let foundUp: GridPos | null = null;
       let foundDown: GridPos | null = null;
       for (let y = 0; y < cloned.length; y++) {
         for (let x = 0; x < cloned[y].length; x++) {
+          if (isHiddenNoExitFloor && cloned[y][x] === 'stairs_up') {
+            cloned[y][x] = 'floor';
+            continue;
+          }
           if (cloned[y][x] === 'stairs_up' && !foundUp) foundUp = { x, y };
           if (cloned[y][x] === 'stairs_down' && !foundDown) foundDown = { x, y };
         }
       }
-      const upPos = foundUp ?? (floorDef.upStairPos ? { ...floorDef.upStairPos } : null);
+      const upPos = isHiddenNoExitFloor
+        ? null
+        : foundUp ?? (floorDef.upStairPos ? { ...floorDef.upStairPos } : null);
       const downPos = foundDown ?? (floorDef.downStairPos ? { ...floorDef.downStairPos } : null);
 
       floorGrids[fNum] = cloned;

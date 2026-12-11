@@ -29,7 +29,6 @@ import type { AppMode } from './types/schema';
 export function App() {
   const mode = useTowerStore((s) => s.mode);
   const setMode = useTowerStore((s) => s.setMode);
-  const projectTitle = useTowerStore((s) => s.project.meta.title);
   const setJsonModalOpen = useTowerStore((s) => s.setJsonModalOpen);
   const setAssetModalOpen = useTowerStore((s) => s.setAssetModalOpen);
   const setShopOpen = useTowerStore((s) => s.setShopOpen);
@@ -78,6 +77,26 @@ export function App() {
     setDevUnlocked(false);
   };
 
+  useEffect(() => {
+    if (mode !== 'play') return;
+    const blockCopyOutsideSaveLoad = (e: ClipboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (
+        target?.closest('#saveload-modal') ||
+        target?.dataset.allowCopy === 'true'
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+    document.addEventListener('copy', blockCopyOutsideSaveLoad);
+    document.addEventListener('cut', blockCopyOutsideSaveLoad);
+    return () => {
+      document.removeEventListener('copy', blockCopyOutsideSaveLoad);
+      document.removeEventListener('cut', blockCopyOutsideSaveLoad);
+    };
+  }, [mode]);
+
   const tabs: { id: AppMode; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: '遊玩窗口', icon: <Gamepad2 className="h-4 w-4" /> },
     { id: 'editor', label: '地圖編輯器', icon: <MapIcon className="h-4 w-4" /> },
@@ -86,7 +105,11 @@ export function App() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0c0e13] text-[#ebe4d3]">
+    <div
+      className={`flex min-h-screen flex-col bg-[#0c0e13] text-[#ebe4d3] ${
+        mode === 'play' ? 'game-no-copy' : ''
+      }`}
+    >
       {/* Top Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-[#293142] bg-[#12161f]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
@@ -97,7 +120,7 @@ export function App() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-wide text-[#f2ca74]">
-                  魔塔 Magic Tower
+                  魔塔 | Tower of the Sorcerer
                 </h1>
                 <span
                   id="edition-badge-dev"
@@ -106,7 +129,7 @@ export function App() {
                   開發者版
                 </span>
               </div>
-              <p className="text-[11px] text-[#8d96a8]">{projectTitle}</p>
+              <p className="text-[11px] text-[#8d96a8]">0 - 50 層 Roguelike</p>
             </div>
           </div>
 

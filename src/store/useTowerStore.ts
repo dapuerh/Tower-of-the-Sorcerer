@@ -153,6 +153,9 @@ interface TowerStore {
   setEditorTool: (tool: EditorToolMode) => void;
 
   // Play Mode actions
+  pendingHiddenFloorEntry: { dx: number; dy: number; targetFloor: number } | null;
+  confirmHiddenFloorEntry: () => void;
+  cancelHiddenFloorEntry: () => void;
   moveHero: (dx: number, dy: number) => void;
   stepBattle: () => void;
   retreatBattle: () => void;
@@ -255,13 +258,14 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         ...nextRuntime,
         lastMessage: {
           id: Date.now(),
-          text: `已依【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）載入魔塔佈局，正位於 0F 地面層 · 魔塔廣場。`,
+          text: `已依【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）載入魔塔佈局，正位於 0/F。`,
           tone: 'success',
         },
       },
       mode: 'play',
       playScreen: 'playing',
       activeBattle: null,
+      pendingHiddenFloorEntry: null,
       isShopOpen: false,
       isSaveLoadOpen: false,
       isTeleporterOpen: false,
@@ -318,15 +322,38 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   effects: [],
   combatFlash: null,
   activeBattle: null,
+  pendingHiddenFloorEntry: null,
 
   editingFloorNumber: initialProject.floors[0]?.floorNumber ?? 1,
   setEditingFloorNumber: (floorNumber) => set({ editingFloorNumber: floorNumber }),
   editorTool: { kind: 'paint', cellId: 'wall' },
   setEditorTool: (tool) => set({ editorTool: tool }),
 
+  cancelHiddenFloorEntry: () => set({ pendingHiddenFloorEntry: null }),
+
+  confirmHiddenFloorEntry: () => {
+    const { pendingHiddenFloorEntry, runtime, project, effects } = get();
+    if (!pendingHiddenFloorEntry) return;
+    const { dx, dy } = pendingHiddenFloorEntry;
+    const outcome = attemptMove(runtime, project, dx, dy);
+    const now = Date.now();
+    const nextEffects = outcome.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), outcome.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+    set({
+      pendingHiddenFloorEntry: null,
+      runtime: outcome.runtime,
+      isTeleporterOpen: false,
+      effects: nextEffects,
+      combatFlash: outcome.combatFlashPos
+        ? { floor: outcome.runtime.currentFloor, pos: outcome.combatFlashPos, until: now + 220 }
+        : get().combatFlash,
+    });
+  },
+
   moveHero: (dx, dy) => {
-    const { runtime, project, effects, activeBattle } = get();
-    if (activeBattle || runtime.status !== 'playing') return;
+    const { runtime, project, effects, activeBattle, pendingHiddenFloorEntry } = get();
+    if (activeBattle || pendingHiddenFloorEntry || runtime.status !== 'playing') return;
 
     const currentGrid = runtime.floorGrids[runtime.currentFloor];
     if (currentGrid) {
@@ -334,9 +361,31 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       const ny = runtime.hero.pos.y + dy;
       if (ny >= 0 && ny < currentGrid.length && nx >= 0 && nx < currentGrid[0].length) {
         const resolved = resolveCell(currentGrid[ny][nx], project);
+        const facing: Direction =
+          dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right';
+
+        // 進入隱藏層（-1/F）前先彈出警告確認視窗
+        if (resolved.kind === 'stairs_down') {
+          const sortedFloors = [...project.floors].sort((a, b) => a.floorNumber - b.floorNumber);
+          const currentIdx = sortedFloors.findIndex((f) => f.floorNumber === runtime.currentFloor);
+          const targetFloorDef = sortedFloors[currentIdx - 1];
+          if (targetFloorDef && (targetFloorDef.floorNumber < 0 || targetFloorDef.hidden)) {
+            set({
+              runtime: {
+                ...runtime,
+                hero: { ...runtime.hero, facing },
+              },
+              pendingHiddenFloorEntry: {
+                dx,
+                dy,
+                targetFloor: targetFloorDef.floorNumber,
+              },
+            });
+            return;
+          }
+        }
+
         if (resolved.kind === 'monster') {
-          const facing: Direction =
-            dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right';
           const monster = resolved.monster;
           const heroDmg = Math.max(0, runtime.hero.atk - monster.def);
 
@@ -577,7 +626,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
             ...nextRuntime,
             lastMessage: {
               id: Date.now(),
-              text: `已使用相同【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）重新開始，正位於 0F 地面層 · 魔塔廣場。`,
+              text: `已使用相同【${diffLabel}難度】與生成碼（${parsed.normalizedCode}）重新開始，正位於 0/F。`,
               tone: 'info',
             },
           }

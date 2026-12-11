@@ -21,7 +21,8 @@ const SLOT_IDS = [1, 2, 3, 4];
 
 type PendingAction =
   | { kind: 'save'; slotId: number }
-  | { kind: 'load'; slotId: number };
+  | { kind: 'load'; slotId: number }
+  | { kind: 'delete'; slotId: number };
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -36,6 +37,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     const textarea = document.createElement('textarea');
     textarea.value = text;
+    textarea.dataset.allowCopy = 'true';
     textarea.setAttribute('readonly', '');
     textarea.style.position = 'fixed';
     textarea.style.left = '-9999px';
@@ -203,17 +205,29 @@ export function SaveLoadModal() {
         title: '確認存檔',
         message: `確定要將目前遊戲進度儲存至「槽位 ${pendingAction.slotId}」嗎？`,
         detail: existing
-          ? `注意：槽位 ${pendingAction.slotId} 已有存檔（${existing.floorNumber}F · ${existing.floorName}），確認後將會覆寫原有記錄並產生新的可分享存檔碼。`
+          ? `注意：槽位 ${pendingAction.slotId} 已有存檔（${existing.floorNumber}/F），確認後將會覆寫原有記錄並產生新的可分享存檔碼。`
           : '將會保存目前所有樓層地形、角色屬性、本局隨機生成碼，並產生跨裝置可分享存檔碼。',
         confirmLabel: '確認存檔',
         tone: existing ? ('danger' as const) : ('gold' as const),
+      };
+    }
+    if (pendingAction.kind === 'delete') {
+      const target = saveSlots[pendingAction.slotId];
+      return {
+        title: '確認刪除存檔',
+        message: target
+          ? `確定要刪除「槽位 ${pendingAction.slotId}」（${target.floorNumber}/F）的存檔資料嗎？`
+          : `確定要刪除「槽位 ${pendingAction.slotId}」的存檔資料嗎？`,
+        detail: '刪除後將無法從本機槽位復原此筆存檔記錄。',
+        confirmLabel: '確認刪除',
+        tone: 'danger' as const,
       };
     }
     const target = saveSlots[pendingAction.slotId];
     return {
       title: '確認讀檔',
       message: target
-        ? `確定要讀取「槽位 ${pendingAction.slotId}」（${target.floorNumber}F · ${target.floorName}）的存檔嗎？`
+        ? `確定要讀取「槽位 ${pendingAction.slotId}」（${target.floorNumber}/F）的存檔嗎？`
         : `確定要讀取「槽位 ${pendingAction.slotId}」的存檔嗎？`,
       detail: isFromTitle
         ? '確認後將還原該存檔的樓層地形、角色狀態與隨機生成碼並進入遊戲。'
@@ -229,6 +243,8 @@ export function SaveLoadModal() {
       saveToSlot(pendingAction.slotId);
     } else if (pendingAction.kind === 'load') {
       loadFromSlot(pendingAction.slotId);
+    } else if (pendingAction.kind === 'delete') {
+      deleteSlot(pendingAction.slotId);
     }
     setPendingAction(null);
   };
@@ -238,7 +254,7 @@ export function SaveLoadModal() {
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
         <div
           id="saveload-modal"
-          className="rpg-panel-brass flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg p-5"
+          className="allow-copy rpg-panel-brass flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg p-5"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-[#343d50] pb-3">
             <div>
@@ -373,8 +389,8 @@ export function SaveLoadModal() {
                             </span>
                           )}
                           {slot ? (
-                            <span className="text-sm font-semibold text-[#ebe4d3]">
-                              {slot.floorNumber}F · {slot.floorName}
+                            <span className="font-mono-num text-sm font-semibold text-[#ebe4d3]">
+                              {slot.floorNumber}/F
                             </span>
                           ) : (
                             <span className="text-xs text-[#6f788a]">尚無存檔資料</span>
@@ -451,9 +467,10 @@ export function SaveLoadModal() {
                           讀取
                         </button>
                         <button
+                          id={`btn-delete-slot-${slotId}`}
                           type="button"
                           disabled={!slot}
-                          onClick={() => deleteSlot(slotId)}
+                          onClick={() => setPendingAction({ kind: 'delete', slotId })}
                           className="rpg-btn rounded p-1.5 text-[#f58484] disabled:cursor-not-allowed disabled:opacity-35"
                           title="刪除存檔"
                         >

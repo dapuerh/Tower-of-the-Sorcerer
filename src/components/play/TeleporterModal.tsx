@@ -11,9 +11,10 @@ export function TeleporterModal() {
 
   if (!isOpen) return null;
 
+  const canUseTeleporterHere = currentFloor >= 0 && currentFloor <= 50;
   const sortedFloors = [...floors]
-    .filter((f) => !f.hidden || visitedFloors.includes(f.floorNumber))
-    .sort((a, b) => b.floorNumber - a.floorNumber);
+    .filter((f) => !f.hidden && f.floorNumber >= 0 && f.floorNumber <= 50)
+    .sort((a, b) => a.floorNumber - b.floorNumber);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
@@ -26,7 +27,9 @@ export function TeleporterModal() {
             <Compass className="h-5 w-5 text-[#f2ca74]" />
             <div>
               <h3 className="text-base font-bold text-[#f2ca74]">樓層傳送器</h3>
-              <p className="text-xs text-[#98a1b2]">僅可傳送至曾經抵達過的樓層</p>
+              <p className="text-xs text-[#98a1b2]">
+                僅可於 0/F ～ 50/F 之間傳送（51/F 與隱藏層不允許傳送）
+              </p>
             </div>
           </div>
           <button
@@ -39,6 +42,14 @@ export function TeleporterModal() {
           </button>
         </div>
 
+        {!canUseTeleporterHere && (
+          <div className="mt-3 rounded border border-[#a64242]/70 bg-[#361519] px-3 py-2 text-xs font-semibold text-[#ff9494]">
+            {currentFloor < 0
+              ? '已進入隱藏層（-1/F），無法使用傳送功能！'
+              : '51/F 不允許使用傳送功能！'}
+          </div>
+        )}
+
         <div className="mt-4 flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
           {sortedFloors.map((floor) => {
             const visited = visitedFloors.includes(floor.floorNumber);
@@ -49,12 +60,12 @@ export function TeleporterModal() {
                 key={floor.floorNumber}
                 id={`teleport-floor-${floor.floorNumber}`}
                 type="button"
-                disabled={!visited || isCurrent}
+                disabled={!canUseTeleporterHere || !visited || isCurrent}
                 onClick={() => teleportFloor(floor.floorNumber)}
                 className={`flex items-center justify-between rounded-md border px-3.5 py-2.5 text-left transition-colors ${
                   isCurrent
                     ? 'border-[#d8a94b] bg-[#d8a94b]/15 text-[#f2ca74]'
-                    : visited
+                    : visited && canUseTeleporterHere
                       ? 'rpg-btn text-[#ebe4d3]'
                       : 'cursor-not-allowed border-[#222938] bg-[#10131a] text-[#5c6578]'
                 }`}
@@ -65,8 +76,7 @@ export function TeleporterModal() {
                   ) : (
                     <Lock className="h-4 w-4 text-[#5c6578]" />
                   )}
-                  <span className="font-mono-num text-sm font-bold">{floor.floorNumber}F</span>
-                  <span className="text-sm">{floor.name}</span>
+                  <span className="font-mono-num text-sm font-bold">{floor.floorNumber}/F</span>
                 </div>
 
                 <span className="text-xs font-semibold">

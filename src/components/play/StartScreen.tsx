@@ -58,8 +58,6 @@ export function StartScreen() {
   const [seedError, setSeedError] = useState<string | null>(null);
 
   const savedCount = Object.keys(saveSlots).length;
-  const maxFloor = project.floors.reduce((m, f) => Math.max(m, f.floorNumber), 0);
-  const minFloor = project.floors.reduce((m, f) => Math.min(m, f.floorNumber), 0);
 
   const handleSeedSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -86,7 +84,7 @@ export function StartScreen() {
           <div>
             <h2 className="text-2xl font-bold tracking-wider text-[#f2ca74]">遊戲已關閉</h2>
             <p className="mt-2 text-xs leading-relaxed text-[#a8b2c4]">
-              感謝遊玩《魔塔 Magic Tower》！
+              感謝遊玩《魔塔 | Tower of the Sorcerer》！
               <br />
               若瀏覽器安全機制未自動關閉此分頁，您可直接關閉視窗，或重新啟動遊戲。
             </p>
@@ -130,22 +128,18 @@ export function StartScreen() {
 
         {/* Title & Subtitle */}
         <div className="relative">
-          <div className="text-[11px] font-semibold tracking-[0.28em] text-[#b89756] uppercase">
-            Classic 2D Strategy Dungeon RPG
+          <div className="text-[11px] font-semibold tracking-[0.22em] text-[#b89756] uppercase">
+            Tower of the Sorcerer
           </div>
           <h2 className="mt-1.5 text-4xl font-black tracking-[0.14em] text-[#f2ca74] drop-shadow-[0_2px_10px_rgba(242,202,116,0.28)]">
             魔塔
           </h2>
-          <p className="mt-1.5 text-xs text-[#b5bece]">{project.meta.title}</p>
         </div>
 
         {/* Tower Metadata Chips */}
         <div className="relative flex flex-wrap items-center justify-center gap-2 text-[11px]">
           <span className="rounded-full border border-[#39455c] bg-[#141923] px-3 py-1 font-mono-num text-[#c7d0df]">
-            地圖 {project.config.gridWidth}×{project.config.gridHeight}
-          </span>
-          <span className="rounded-full border border-[#39455c] bg-[#141923] px-3 py-1 font-mono-num text-[#c7d0df]">
-            {minFloor < 0 ? `0F ～ ${maxFloor}F + 隱藏層` : `${minFloor}F ～ ${maxFloor}F`}（共 {project.floors.length} 層）
+            0 - 50 層 Roguelike
           </span>
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-semibold ${

@@ -25,7 +25,7 @@ export function MonsterBookPanel() {
             <BookOpen className="h-5 w-5 text-[#f2ca74]" />
             <div>
               <h2 className="text-base font-bold tracking-wide text-[#f2ca74]">
-                本層怪物圖鑑（{runtime.currentFloor}F）
+                本層怪物圖鑑（{runtime.currentFloor}/F）
               </h2>
               <p className="text-xs text-[#98a1b2]">共 {entries.length} 種存活怪物 · 基準預期損血（實戰含暴擊）</p>
             </div>

@@ -131,7 +131,7 @@ export function createDefaultTowerProject(): TowerProjectData {
     name: '深淵地牢 · 隱藏層',
     fixed: true,
     hidden: true,
-    upStairPos: { x: 13, y: 7 },
+    upStairPos: null,
     downStairPos: null,
     grid: parseMap([
       '3 3 3 3 3 3 3 3 3 3 3 3 3 3 3',
@@ -141,7 +141,7 @@ export function createDefaultTowerProject(): TowerProjectData {
       '3 . 3 . . . V . . . 3 . V . 3',
       '3 . . . V . . . 3 . . . . . 3',
       '3 . V . . . . . . . 3 V 3 V 3',
-      '3 . . T . . . . . . . . . U 3',
+      '3 . . T . . . . . . . . . . 3',
       '3 . V . . . . . . . 3 V 3 V 3',
       '3 . . . V . . . 3 . . . . . 3',
       '3 . 3 . . . V . . . 3 . V . 3',

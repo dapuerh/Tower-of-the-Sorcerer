@@ -188,10 +188,10 @@ export function createInitialRuntime(
     openedGates: [],
     isTestSession: Boolean(overrides?.isTestSession),
     lastMessage: overrides?.isTestSession
-      ? nextMsg(`已進入第 ${targetFloor} 層快速測試模式`, 'info')
+      ? nextMsg(`已進入 ${targetFloor}/F 快速測試模式`, 'info')
       : runSeed
-        ? nextMsg(`已生成【${diffLabel}難度】隨機魔塔（${runSeed}），正位於 ${targetFloor}F ${floorDef?.name ?? ''}。`, 'info')
-        : nextMsg(`踏入 ${floorDef?.name ?? `第 ${targetFloor} 層`}，尋找通往塔頂的道路。`, 'info'),
+        ? nextMsg(`已生成【${diffLabel}難度】隨機魔塔（${runSeed}），正位於 ${targetFloor}/F。`, 'info')
+        : nextMsg(`踏入 ${targetFloor}/F，尋找通往塔頂的道路。`, 'info'),
     defeatedCount: 0,
   };
 }
@@ -533,10 +533,27 @@ export function attemptMove(
       nextFloorGrids[targetFloorDef.floorNumber] = cloneGrid(targetFloorDef.grid);
     }
 
+    const isHiddenNoExitTarget =
+      targetFloorDef.floorNumber < 0 || Boolean(targetFloorDef.hidden);
+    if (isHiddenNoExitTarget) {
+      const cleaned = cloneGrid(nextFloorGrids[targetFloorDef.floorNumber]);
+      for (let ry = 0; ry < cleaned.length; ry++) {
+        for (let rx = 0; rx < cleaned[ry].length; rx++) {
+          if (cleaned[ry][rx] === 'stairs_up') {
+            cleaned[ry][rx] = 'floor';
+          }
+        }
+      }
+      nextFloorGrids[targetFloorDef.floorNumber] = cleaned;
+    }
+
     const targetGrid = nextFloorGrids[targetFloorDef.floorNumber];
     const expectedOppositeStair = resolved.kind === 'stairs_up' ? 'stairs_down' : 'stairs_up';
     const exactSameCoordMatch =
-      targetGrid?.[ny]?.[nx] === expectedOppositeStair ? { x: nx, y: ny } : null;
+      targetGrid?.[ny]?.[nx] === expectedOppositeStair ||
+      (isHiddenNoExitTarget && targetGrid?.[ny]?.[nx] === 'floor')
+        ? { x: nx, y: ny }
+        : null;
 
     const dynamicStairs = runtime.floorStairs?.[targetFloorDef.floorNumber];
     const landingPos =
@@ -567,8 +584,10 @@ export function attemptMove(
             statuses: heroStatuses,
           },
           lastMessage: nextMsg(
-            `抵達 ${targetFloorDef.floorNumber}F — ${targetFloorDef.name}`,
-            'info',
+            isHiddenNoExitTarget
+              ? `已進入 ${targetFloorDef.floorNumber}/F（隱藏層），無法再返回地面層或使用傳送功能！`
+              : `抵達 ${targetFloorDef.floorNumber}/F`,
+            isHiddenNoExitTarget ? 'warning' : 'info',
           ),
         },
       },
@@ -855,11 +874,29 @@ export function teleportToFloor(
   project: TowerProjectData,
   targetFloorNumber: number,
 ): GameRuntimeState {
+  if (runtime.currentFloor < 0) {
+    return {
+      ...runtime,
+      lastMessage: nextMsg('已進入隱藏層（-1/F），無法使用傳送功能！', 'warning'),
+    };
+  }
+  if (runtime.currentFloor >= 51) {
+    return {
+      ...runtime,
+      lastMessage: nextMsg('51/F 不允許使用傳送功能！', 'warning'),
+    };
+  }
+  if (targetFloorNumber < 0 || targetFloorNumber > 50) {
+    return {
+      ...runtime,
+      lastMessage: nextMsg('該樓層不允許使用傳送功能！', 'warning'),
+    };
+  }
   if (!runtime.visitedFloors.includes(targetFloorNumber)) {
     return runtime;
   }
   const floorDef = getFloorDef(project, targetFloorNumber);
-  if (!floorDef) {
+  if (!floorDef || floorDef.hidden) {
     return runtime;
   }
 
@@ -886,7 +923,7 @@ export function teleportToFloor(
       ...runtime.hero,
       pos: { ...landingPos },
     },
-    lastMessage: nextMsg(`透過樓層傳送器抵達 ${floorDef.floorNumber}F — ${floorDef.name}`, 'info'),
+    lastMessage: nextMsg(`透過樓層傳送器抵達 ${floorDef.floorNumber}/F`, 'info'),
   };
 }
 

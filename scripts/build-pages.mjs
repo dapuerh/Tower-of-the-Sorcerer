@@ -64,7 +64,7 @@ const rootIndexHtml = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>魔塔 Magic Tower</title>
+    <title>魔塔 | Tower of the Sorcerer</title>
     <style>
       :root {
         color-scheme: dark;

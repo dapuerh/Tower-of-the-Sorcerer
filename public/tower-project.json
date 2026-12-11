@@ -1275,10 +1275,7 @@
       "name": "深淵地牢 · 隱藏層",
       "fixed": true,
       "hidden": true,
-      "upStairPos": {
-        "x": 13,
-        "y": 7
-      },
+      "upStairPos": null,
       "downStairPos": null,
       "grid": [
         [
@@ -1414,7 +1411,7 @@
           "floor",
           "floor",
           "floor",
-          "stairs_up",
+          "floor",
           "wall_stone_3"
         ],
         [

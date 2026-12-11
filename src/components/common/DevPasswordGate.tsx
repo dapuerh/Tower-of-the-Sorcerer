@@ -159,7 +159,7 @@ export function DevPasswordGate({ onUnlock }: DevPasswordGateProps) {
             DEVELOPER EDITION · 開發者版本
           </span>
           <h1 className="mt-2.5 text-xl font-bold tracking-wide text-[#f2ca74]">
-            魔塔 Magic Tower — 開發者驗證
+            魔塔 | Tower of the Sorcerer — 開發者驗證
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[#98a1b2]">
             此頁面包含地圖編輯器、怪物與道具後台及開發者作弊功能。請輸入開發者密碼以進入頁面。

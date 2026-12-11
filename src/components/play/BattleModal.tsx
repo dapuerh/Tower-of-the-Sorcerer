@@ -97,8 +97,8 @@ export function BattleModal() {
           backgroundPosition: '0 0, 6px 6px',
         }}
       >
-        {/* Top VS Header */}
-        <div className="grid grid-cols-3 items-center border-b border-[#424b5c] bg-[#1d222c]/90 px-5 py-2.5">
+        {/* Top VS Header with Retreat button at top-right */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-[#424b5c] bg-[#1d222c]/90 px-4 py-2.5">
           <div
             id="battle-monster-name"
             className="truncate text-left text-base font-bold tracking-wide text-[#f2ece0]"
@@ -109,11 +109,28 @@ export function BattleModal() {
             <Swords className="h-4 w-4 text-[#d8a94b]" />
             VS
           </div>
-          <div
-            id="battle-hero-name"
-            className="text-right text-base font-bold tracking-wide text-[#f2ece0]"
-          >
-            勇者
+          <div className="flex items-center justify-end gap-2.5">
+            <div
+              id="battle-hero-name"
+              className="text-right text-base font-bold tracking-wide text-[#f2ece0]"
+            >
+              勇者
+            </div>
+            <button
+              id="btn-battle-retreat"
+              type="button"
+              disabled={battle.outcome !== 'ongoing'}
+              onClick={retreatBattle}
+              title={
+                lostSoFar > 0
+                  ? `立即撤退（已損失 ${lostSoFar} HP 將不會歸還）`
+                  : '立即撤退退出戰鬥畫面'
+              }
+              className="flex shrink-0 items-center gap-1 rounded border border-[#d8a94b]/70 bg-[#2e2615] px-2.5 py-1 text-[11px] font-bold text-[#f5d55c] transition-colors hover:bg-[#42361c] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <LogOut className="h-3 w-3" />
+              撤退(Q)
+            </button>
           </div>
         </div>
 
@@ -278,7 +295,7 @@ export function BattleModal() {
           </div>
         </div>
 
-        {/* Bottom Combat Log & Retreat Button */}
+        {/* Bottom Combat Log */}
         <div className="flex items-center justify-between gap-3 border-t border-[#424b5c] bg-[#1a1f29]/95 px-5 py-2.5">
           <div id="battle-action-log" className="min-w-0 flex-1 truncate text-xs text-[#d4dce8]">
             {battle.outcome === 'victory' ? (
@@ -319,22 +336,6 @@ export function BattleModal() {
               </span>
             )}
           </div>
-
-          <button
-            id="btn-battle-retreat"
-            type="button"
-            disabled={battle.outcome !== 'ongoing'}
-            onClick={retreatBattle}
-            title={
-              lostSoFar > 0
-                ? `立即撤退（已損失 ${lostSoFar} HP 將不會歸還）`
-                : '立即撤退退出戰鬥畫面'
-            }
-            className="flex shrink-0 items-center gap-1.5 rounded border border-[#d8a94b]/70 bg-[#2e2615] px-3 py-1.5 text-xs font-bold text-[#f5d55c] transition-colors hover:bg-[#42361c] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            撤退(Q)
-          </button>
         </div>
       </div>
     </div>

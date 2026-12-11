@@ -6,7 +6,6 @@ import { TeleporterModal } from './components/play/TeleporterModal';
 import { useTowerStore } from './store/useTowerStore';
 
 export function App() {
-  const projectTitle = useTowerStore((s) => s.project.meta.title);
   const setShopOpen = useTowerStore((s) => s.setShopOpen);
   const setSaveLoadOpen = useTowerStore((s) => s.setSaveLoadOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
@@ -21,12 +20,28 @@ export function App() {
         setMonsterBookOpen(false);
       }
     };
+    const blockCopyOutsideSaveLoad = (e: ClipboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (
+        target?.closest('#saveload-modal') ||
+        target?.dataset.allowCopy === 'true'
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('copy', blockCopyOutsideSaveLoad);
+    document.addEventListener('cut', blockCopyOutsideSaveLoad);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('copy', blockCopyOutsideSaveLoad);
+      document.removeEventListener('cut', blockCopyOutsideSaveLoad);
+    };
   }, [setShopOpen, setSaveLoadOpen, setTeleporterOpen, setMonsterBookOpen]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0c0e13] text-[#ebe4d3]">
+    <div className="game-no-copy flex min-h-screen flex-col bg-[#0c0e13] text-[#ebe4d3]">
       {/* Top Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-[#293142] bg-[#12161f]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
@@ -36,9 +51,9 @@ export function App() {
             </div>
             <div>
               <h1 className="text-base font-bold tracking-wide text-[#f2ca74]">
-                魔塔 Magic Tower
+                魔塔 | Tower of the Sorcerer
               </h1>
-              <p className="text-[11px] text-[#8d96a8]">{projectTitle}</p>
+              <p className="text-[11px] text-[#8d96a8]">0 - 50 層 Roguelike</p>
             </div>
           </div>
         </div>

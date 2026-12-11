@@ -546,7 +546,7 @@ export async function decodeShareSaveCode(
     },
     lastMessage: {
       id: Date.now(),
-      text: `已透過分享存檔碼還原進度（${parsed.f}F · ${diffLabel}難度${parsed.s ? ` · ${parsed.s}` : ''}）！`,
+      text: `已透過分享存檔碼還原進度（${parsed.f}/F · ${diffLabel}難度${parsed.s ? ` · ${parsed.s}` : ''}）！`,
       tone: 'success',
     },
   };

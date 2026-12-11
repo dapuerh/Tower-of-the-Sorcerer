@@ -20,10 +20,10 @@ import { VirtualDPad } from './VirtualDPad';
 
 interface HeroHudProps {
   onRequestRestart?: () => void;
+  onRequestReturnTitle?: () => void;
 }
 
-export function HeroHud({ onRequestRestart }: HeroHudProps) {
-  const project = useTowerStore((s) => s.project);
+export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps) {
   const runtime = useTowerStore((s) => s.runtime);
   const setMonsterBookOpen = useTowerStore((s) => s.setMonsterBookOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
@@ -32,7 +32,6 @@ export function HeroHud({ onRequestRestart }: HeroHudProps) {
   const restartGame = useTowerStore((s) => s.restartGame);
   const returnToTitle = useTowerStore((s) => s.returnToTitle);
 
-  const floorDef = project.floors.find((f) => f.floorNumber === runtime.currentFloor);
   const { hero } = runtime;
   const heroCrit = getEffectiveHeroCrit(hero);
   const hasBook = Boolean(hero.tools?.monsterBook);
@@ -51,6 +50,14 @@ export function HeroHud({ onRequestRestart }: HeroHudProps) {
       showWarningMessage('未取得相關道具');
       return;
     }
+    if (runtime.currentFloor < 0) {
+      showWarningMessage('已進入隱藏層（-1/F），無法使用傳送功能！');
+      return;
+    }
+    if (runtime.currentFloor >= 51) {
+      showWarningMessage('51/F 不允許使用傳送功能！');
+      return;
+    }
     setTeleporterOpen(true);
   };
 
@@ -62,9 +69,8 @@ export function HeroHud({ onRequestRestart }: HeroHudProps) {
           <div className="text-[11px] tracking-wider text-[#98a1b2]">當前樓層</div>
           <div id="hud-floor-label" className="mt-0.5 flex items-baseline gap-1.5">
             <span className="font-mono-num text-lg font-bold text-[#f2ca74]">
-              {runtime.currentFloor}F
+              {runtime.currentFloor}/F
             </span>
-            <span className="truncate text-xs text-[#c7d0df]">{floorDef?.name ?? ''}</span>
           </div>
         </div>
         <SpritePreview spriteKey="hero_down" size={30} alt="勇者" />
@@ -264,7 +270,7 @@ export function HeroHud({ onRequestRestart }: HeroHudProps) {
         <button
           id="btn-return-title"
           type="button"
-          onClick={returnToTitle}
+          onClick={() => (onRequestReturnTitle ? onRequestReturnTitle() : returnToTitle())}
           className="rpg-btn flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium text-[#b5bece]"
         >
           <Home className="h-3 w-3 text-[#9ec4f0]" />

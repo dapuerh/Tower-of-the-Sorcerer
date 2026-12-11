@@ -23,16 +23,20 @@ export function RestartConfirmModal({
   const restartGameSameSeed = useTowerStore((s) => s.restartGameSameSeed);
   const restartGame = useTowerStore((s) => s.restartGame);
 
+  const [confirmSameSeedOpen, setConfirmSameSeedOpen] = useState(false);
   const [confirmNewSeedOpen, setConfirmNewSeedOpen] = useState(false);
+
+  const hasSubConfirm = confirmSameSeedOpen || confirmNewSeedOpen;
 
   useEffect(() => {
     if (!open) {
+      setConfirmSameSeedOpen(false);
       setConfirmNewSeedOpen(false);
     }
   }, [open]);
 
   useEffect(() => {
-    if (!open || confirmNewSeedOpen) return;
+    if (!open || hasSubConfirm) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -42,12 +46,13 @@ export function RestartConfirmModal({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, confirmNewSeedOpen, onClose]);
+  }, [open, hasSubConfirm, onClose]);
 
   if (!open) return null;
 
-  const handleSameSeedRestart = () => {
+  const handleConfirmSameSeedRestart = () => {
     restartGameSameSeed();
+    setConfirmSameSeedOpen(false);
     setConfirmNewSeedOpen(false);
     onClose();
     onAfterRestart?.();
@@ -55,6 +60,7 @@ export function RestartConfirmModal({
 
   const handleConfirmNewSeedRestart = () => {
     restartGame();
+    setConfirmSameSeedOpen(false);
     setConfirmNewSeedOpen(false);
     onClose();
     onAfterRestart?.();
@@ -62,7 +68,7 @@ export function RestartConfirmModal({
 
   return (
     <>
-      {!confirmNewSeedOpen && (
+      {!hasSubConfirm && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
           onClick={onClose}
@@ -108,7 +114,7 @@ export function RestartConfirmModal({
               <button
                 id="btn-restart-same-seed"
                 type="button"
-                onClick={handleSameSeedRestart}
+                onClick={() => setConfirmSameSeedOpen(true)}
                 className="rpg-btn-gold flex w-full items-center justify-center gap-2 rounded-md px-3.5 py-2.5 text-xs font-bold"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -137,6 +143,21 @@ export function RestartConfirmModal({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmSameSeedOpen}
+        title="再次確認：重新開始(此生成碼)"
+        message={
+          runSeed
+            ? `確定要使用目前生成碼（${runSeed}）重新開始本局嗎？`
+            : '確定要重新開始本局嗎？'
+        }
+        detail="目前本局尚未存檔的進度將會遺失，角色與所有樓層將重置至 0/F 起點。"
+        confirmLabel="確認重新開始"
+        tone="danger"
+        onCancel={() => setConfirmSameSeedOpen(false)}
+        onConfirm={handleConfirmSameSeedRestart}
+      />
 
       <ConfirmDialog
         open={confirmNewSeedOpen}

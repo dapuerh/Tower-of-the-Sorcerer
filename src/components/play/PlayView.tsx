@@ -19,6 +19,7 @@ import {
 import { getPoisonStage } from '../../engine/gameLogic';
 import { useIsPortrait } from '../../hooks/useIsPortrait';
 import { useTowerStore } from '../../store/useTowerStore';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { SpritePreview } from '../common/SpritePreview';
 import { BattleModal } from './BattleModal';
 import { GameCanvas } from './GameCanvas';
@@ -34,6 +35,9 @@ export function PlayView() {
   const runtime = useTowerStore((s) => s.runtime);
   const playScreen = useTowerStore((s) => s.playScreen);
   const activeBattle = useTowerStore((s) => s.activeBattle);
+  const pendingHiddenFloorEntry = useTowerStore((s) => s.pendingHiddenFloorEntry);
+  const confirmHiddenFloorEntry = useTowerStore((s) => s.confirmHiddenFloorEntry);
+  const cancelHiddenFloorEntry = useTowerStore((s) => s.cancelHiddenFloorEntry);
   const isShopOpen = useTowerStore((s) => s.isShopOpen);
   const isSaveLoadOpen = useTowerStore((s) => s.isSaveLoadOpen);
   const isTeleporterOpen = useTowerStore((s) => s.isTeleporterOpen);
@@ -50,19 +54,22 @@ export function PlayView() {
 
   const isPortrait = useIsPortrait();
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+  const [confirmReturnTitleOpen, setConfirmReturnTitleOpen] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         playScreen !== 'playing' ||
         activeBattle ||
+        pendingHiddenFloorEntry ||
         isShopOpen ||
         isSaveLoadOpen ||
         isTeleporterOpen ||
         isMonsterBookOpen ||
         isJsonModalOpen ||
         isAssetModalOpen ||
-        confirmRestartOpen
+        confirmRestartOpen ||
+        confirmReturnTitleOpen
       ) {
         return;
       }
@@ -112,6 +119,7 @@ export function PlayView() {
     playScreen,
     moveHero,
     activeBattle,
+    pendingHiddenFloorEntry,
     isShopOpen,
     isSaveLoadOpen,
     isTeleporterOpen,
@@ -119,6 +127,7 @@ export function PlayView() {
     isJsonModalOpen,
     isAssetModalOpen,
     confirmRestartOpen,
+    confirmReturnTitleOpen,
   ]);
 
   if (playScreen !== 'playing') {
@@ -271,11 +280,42 @@ export function PlayView() {
     </div>
   );
 
+  const handleConfirmReturnTitle = () => {
+    setConfirmReturnTitleOpen(false);
+    returnToTitle();
+  };
+
+  const sharedConfirmModals = (
+    <>
+      <ConfirmDialog
+        open={confirmReturnTitleOpen}
+        title="確認返回標題"
+        message="確定要返回主標題畫面嗎？"
+        detail="目前尚未存檔的本局遊戲進度將會遺失。"
+        confirmLabel="確認返回標題"
+        tone="danger"
+        onCancel={() => setConfirmReturnTitleOpen(false)}
+        onConfirm={handleConfirmReturnTitle}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingHiddenFloorEntry)}
+        title="進入隱藏層警告"
+        message="樓層下似乎隱藏著強大怪物。確定要進入嗎？"
+        detail="*進入樓層後將不能返回地面層，以及無法使用傳送功能。"
+        confirmLabel="確定進入"
+        cancelLabel="我再想想"
+        tone="danger"
+        onCancel={cancelHiddenFloorEntry}
+        onConfirm={confirmHiddenFloorEntry}
+      />
+    </>
+  );
+
   // =========================
   // Portrait Mode Layout (直屏)
   // =========================
   if (isPortrait) {
-    const floorDef = project.floors.find((f) => f.floorNumber === runtime.currentFloor);
     const { hero } = runtime;
     const hasBook = Boolean(hero.tools?.monsterBook);
     const hasTeleporter = Boolean(hero.tools?.teleporter);
@@ -293,6 +333,14 @@ export function PlayView() {
         showWarningMessage('未取得相關道具');
         return;
       }
+      if (runtime.currentFloor < 0) {
+        showWarningMessage('已進入隱藏層（-1/F），無法使用傳送功能！');
+        return;
+      }
+      if (runtime.currentFloor >= 51) {
+        showWarningMessage('51/F 不允許使用傳送功能！');
+        return;
+      }
       setTeleporterOpen(true);
     };
 
@@ -307,10 +355,7 @@ export function PlayView() {
             <span className="hidden shrink-0 text-[11px] text-[#98a1b2] sm:inline">當前樓層</span>
             <div id="hud-floor-label" className="flex min-w-0 items-baseline gap-1">
               <span className="font-mono-num shrink-0 text-base font-bold text-[#f2ca74]">
-                {runtime.currentFloor}F
-              </span>
-              <span className="truncate text-xs font-medium text-[#d8dfe9]">
-                {floorDef?.name ?? ''}
+                {runtime.currentFloor}/F
               </span>
             </div>
             <SpritePreview spriteKey="hero_down" size={22} alt="勇者" />
@@ -532,7 +577,7 @@ export function PlayView() {
           <button
             id="btn-return-title"
             type="button"
-            onClick={returnToTitle}
+            onClick={() => setConfirmReturnTitleOpen(true)}
             className="rpg-btn flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-[#b5bece]"
           >
             <Home className="h-3.5 w-3.5 text-[#9ec4f0]" />
@@ -549,6 +594,7 @@ export function PlayView() {
           open={confirmRestartOpen}
           onClose={() => setConfirmRestartOpen(false)}
         />
+        {sharedConfirmModals}
       </div>
     );
   }
@@ -562,7 +608,10 @@ export function PlayView() {
       className="mx-auto flex w-full max-w-[880px] flex-col items-start justify-center gap-4 lg:flex-row"
     >
       {/* Left Column: HUD (includes Virtual D-Pad) */}
-      <HeroHud onRequestRestart={() => setConfirmRestartOpen(true)} />
+      <HeroHud
+        onRequestRestart={() => setConfirmRestartOpen(true)}
+        onRequestReturnTitle={() => setConfirmReturnTitleOpen(true)}
+      />
 
       {/* Right Column: Game Canvas + Character Status Bar + Message Log */}
       <div className="flex w-full flex-1 flex-col items-center gap-2.5">
@@ -581,6 +630,7 @@ export function PlayView() {
         open={confirmRestartOpen}
         onClose={() => setConfirmRestartOpen(false)}
       />
+      {sharedConfirmModals}
     </div>
   );
 }
