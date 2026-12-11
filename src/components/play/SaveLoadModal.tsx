@@ -376,16 +376,10 @@ export function SaveLoadModal() {
                               className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
                                 slotDifficulty === 'easy'
                                   ? 'bg-[#3da8ff]/20 text-[#86caff]'
-                                  : slotDifficulty === 'hard'
-                                    ? 'bg-[#e05353]/20 text-[#f79494]'
-                                    : 'bg-[#44b878]/20 text-[#7fe3ab]'
+                                  : 'bg-[#44b878]/20 text-[#7fe3ab]'
                               }`}
                             >
-                              {slotDifficulty === 'easy'
-                                ? '簡單'
-                                : slotDifficulty === 'hard'
-                                  ? '困難'
-                                  : '一般'}
+                              {slotDifficulty === 'easy' ? '簡單' : '一般'}
                             </span>
                           )}
                           {slot ? (

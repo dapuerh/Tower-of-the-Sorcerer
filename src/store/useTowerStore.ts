@@ -157,10 +157,12 @@ interface TowerStore {
   confirmHiddenFloorEntry: () => void;
   cancelHiddenFloorEntry: () => void;
   aiSpectateMode: 'off' | 'running' | 'paused';
+  aiSpectateSpeed: 'normal' | 'fast';
   aiStatusText: string;
   startAiAutoPlay: () => void;
   togglePauseAiAutoPlay: () => void;
   stopAiAutoPlay: () => void;
+  setAiSpectateSpeed: (speed: 'normal' | 'fast') => void;
   setAiStatusText: (text: string) => void;
   moveHero: (dx: number, dy: number) => void;
   stepBattle: () => void;
@@ -252,8 +254,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!parsed) return false;
     const { project, selectedDifficulty } = get();
     const difficulty = overrideDifficulty ?? selectedDifficulty;
-    const diffLabel =
-      difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
+    const diffLabel = difficulty === 'easy' ? '簡單' : '一般';
     const nextRuntime = createInitialRuntime(project, {
       seed: parsed.numericSeed,
       difficulty,
@@ -330,6 +331,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   activeBattle: null,
   pendingHiddenFloorEntry: null,
   aiSpectateMode: 'off',
+  aiSpectateSpeed: 'normal',
   aiStatusText: '',
 
   editingFloorNumber: initialProject.floors[0]?.floorNumber ?? 1,
@@ -366,6 +368,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (get().aiSpectateMode === 'off') return;
     set({ aiSpectateMode: 'off', aiStatusText: '' });
   },
+
+  setAiSpectateSpeed: (aiSpectateSpeed) => set({ aiSpectateSpeed }),
 
   setAiStatusText: (aiStatusText) => set({ aiStatusText }),
 
@@ -653,9 +657,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   restartGameSameSeed: () => {
     const { project, runtime, selectedDifficulty } = get();
-    const difficulty = runtime.difficulty ?? selectedDifficulty;
-    const diffLabel =
-      difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
+    const difficulty = runtime.difficulty === 'easy' ? 'easy' : selectedDifficulty === 'easy' && !runtime.difficulty ? 'easy' : 'normal';
+    const diffLabel = difficulty === 'easy' ? '簡單' : '一般';
     const parsed = runtime.runSeed ? parseSeedCode(runtime.runSeed) : null;
     const nextRuntime = parsed
       ? createInitialRuntime(project, { seed: parsed.numericSeed, difficulty })
@@ -816,9 +819,12 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!clonedRuntime.flags) clonedRuntime.flags = {};
     if (!clonedRuntime.variables) clonedRuntime.variables = {};
     if (!clonedRuntime.openedGates) clonedRuntime.openedGates = [];
+    const loadedDiff: GameDifficulty =
+      (clonedRuntime.difficulty ?? slot.difficulty) === 'easy' ? 'easy' : 'normal';
+    clonedRuntime.difficulty = loadedDiff;
     set({
       runtime: clonedRuntime,
-      selectedDifficulty: clonedRuntime.difficulty ?? slot.difficulty ?? 'normal',
+      selectedDifficulty: loadedDiff,
       mode: 'play',
       playScreen: 'playing',
       activeBattle: null,

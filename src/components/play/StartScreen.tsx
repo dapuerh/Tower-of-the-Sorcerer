@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import {
   Download,
   Feather,
-  Flame,
   Hash,
   LogOut,
   Play,
@@ -32,12 +31,6 @@ const DIFFICULTY_META: Record<
     tagline: '經典平衡挑戰',
     detail: '怪物密度與寶石藥水補給平衡配置，中後期與雙 BOSS 兼具路線策略與穩健通關體驗。',
     accentClass: 'text-[#8ee6b3]',
-  },
-  hard: {
-    label: '困難',
-    tagline: '高壓戰術硬核',
-    detail: '每層怪物大幅增加，攻防寶石與藥水補給顯著縮減，須精算戰鬥順序與商店成長。',
-    accentClass: 'text-[#f89b9b]',
   },
 };
 
@@ -173,7 +166,7 @@ export function StartScreen() {
               {DIFFICULTY_META[selectedDifficulty].tagline}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               id="btn-difficulty-easy"
               type="button"
@@ -201,20 +194,6 @@ export function StartScreen() {
             >
               <Shield className="h-3.5 w-3.5" />
               一般
-            </button>
-            <button
-              id="btn-difficulty-hard"
-              type="button"
-              onClick={() => setSelectedDifficulty('hard')}
-              aria-pressed={selectedDifficulty === 'hard'}
-              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
-                selectedDifficulty === 'hard'
-                  ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0] shadow-[0_0_12px_rgba(196,84,84,0.3)]'
-                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#5e3a40] hover:text-[#f0c7c7]'
-              }`}
-            >
-              <Flame className="h-3.5 w-3.5" />
-              困難
             </button>
           </div>
           <p className="text-left text-[11px] leading-relaxed text-[#9ca7bc]">
@@ -336,17 +315,6 @@ export function StartScreen() {
                     }`}
                   >
                     一般
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDifficulty('hard')}
-                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
-                      selectedDifficulty === 'hard'
-                        ? 'border-[#c45454] bg-[#36171b] text-[#ffb0b0]'
-                        : 'border-[#2e3647] bg-[#181d28] text-[#8d98ad]'
-                    }`}
-                  >
-                    困難
                   </button>
                 </div>
               </div>

@@ -24,6 +24,7 @@ function formatHeroStatus(poisonLevel: PoisonLevel): string {
 export function BattleModal() {
   const battle = useTowerStore((s) => s.activeBattle);
   const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
+  const aiSpectateSpeed = useTowerStore((s) => s.aiSpectateSpeed);
   const stepBattle = useTowerStore((s) => s.stepBattle);
   const retreatBattle = useTowerStore((s) => s.retreatBattle);
   const finishBattle = useTowerStore((s) => s.finishBattle);
@@ -34,19 +35,19 @@ export function BattleModal() {
     // AI 觀戰暫停時同步暫停回合戰鬥推進
     if (aiSpectateMode === 'paused') return;
 
-    const isAiRunning = aiSpectateMode === 'running';
+    const isAiFast = aiSpectateMode === 'running' && aiSpectateSpeed === 'fast';
 
     if (battle.outcome !== 'ongoing') {
       const doneTimer = window.setTimeout(() => {
         finishBattle();
-      }, isAiRunning ? 150 : 360);
+      }, isAiFast ? 150 : 340);
       return () => window.clearTimeout(doneTimer);
     }
 
-    // Crisp classic Magic Tower pacing; slightly faster for high-HP boss battles or AI spectating
+    // Crisp classic Magic Tower pacing; accelerated only when AI Spectate is in 倍速 mode
     const heroDmg = Math.max(1, battle.heroAtk - battle.monsterDef);
     const estTurns = Math.ceil(battle.monsterMaxHp / heroDmg);
-    const stepDelay = isAiRunning
+    const stepDelay = isAiFast
       ? estTurns >= 14
         ? 45
         : 80
@@ -58,10 +59,10 @@ export function BattleModal() {
 
     const timer = window.setTimeout(() => {
       stepBattle();
-    }, battle.turnCount === 0 ? (isAiRunning ? 90 : 260) : stepDelay);
+    }, battle.turnCount === 0 ? (isAiFast ? 90 : 250) : stepDelay);
 
     return () => window.clearTimeout(timer);
-  }, [battle, aiSpectateMode, stepBattle, finishBattle]);
+  }, [battle, aiSpectateMode, aiSpectateSpeed, stepBattle, finishBattle]);
 
   // Keyboard shortcut: Q or Escape to retreat mid-battle (disabled during AI Spectate)
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Bot, LogOut, Pause, Play } from 'lucide-react';
+import { Bot, FastForward, Gauge, LogOut, Pause, Play } from 'lucide-react';
 import { IS_STANDARD_EDITION } from '../../config/edition';
 import {
   computeNextAiAction,
@@ -8,19 +8,26 @@ import {
 } from '../../engine/aiAutoPlay';
 import { useTowerStore } from '../../store/useTowerStore';
 
-const AI_STEP_INTERVAL_MS = 110;
+/** 正常播放速度：每 20 幀移動 1 格（60 FPS 下約 333ms／格） */
+const AI_NORMAL_FRAMES_PER_STEP = 20;
+/** 倍速播放速度：沿用高速移動間隔（110ms／格） */
+const AI_FAST_STEP_INTERVAL_MS = 110;
 
 export function AiAutoPlayOverlay() {
   const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
+  const aiSpectateSpeed = useTowerStore((s) => s.aiSpectateSpeed);
   const aiStatusText = useTowerStore((s) => s.aiStatusText);
   const playScreen = useTowerStore((s) => s.playScreen);
   const mode = useTowerStore((s) => s.mode);
   const runtimeStatus = useTowerStore((s) => s.runtime.status);
   const togglePauseAiAutoPlay = useTowerStore((s) => s.togglePauseAiAutoPlay);
   const stopAiAutoPlay = useTowerStore((s) => s.stopAiAutoPlay);
+  const setAiSpectateSpeed = useTowerStore((s) => s.setAiSpectateSpeed);
 
   const memoryRef = useRef<AiPlannerMemory>(createAiMemory());
   const prevModeRef = useRef(aiSpectateMode);
+  const speedRef = useRef(aiSpectateSpeed);
+  speedRef.current = aiSpectateSpeed;
 
   // 每次重新進入 AI 觀戰模式時重置尋路記憶
   useEffect(() => {
@@ -52,7 +59,7 @@ export function AiAutoPlayOverlay() {
     }
   }, [aiSpectateMode, playScreen, mode, stopAiAutoPlay]);
 
-  // 觀戰期間全面鎖定鍵盤操作（僅允許滑鼠／觸控點擊「暫停」與「退出AI自動遊玩」）
+  // 觀戰期間全面鎖定鍵盤操作（僅允許滑鼠／觸控點擊「正常」「倍速」「暫停」與「退出AI自動遊玩」）
   useEffect(() => {
     if (aiSpectateMode === 'off') return;
     const blockAllKeys = (e: KeyboardEvent) => {
@@ -67,11 +74,15 @@ export function AiAutoPlayOverlay() {
     };
   }, [aiSpectateMode]);
 
-  // AI 自動遊玩主迴圈（僅在 running 狀態下執行）
+  // AI 自動遊玩主迴圈（僅在 running 狀態下執行；支援 正常=20幀/格 與 倍速=110ms/格 即時切換）
   useEffect(() => {
     if (IS_STANDARD_EDITION || aiSpectateMode !== 'running') return;
 
-    const timer = window.setInterval(() => {
+    let rafId = 0;
+    let frameCounter = 0;
+    let lastStepAt = performance.now();
+
+    const executeOneAiStep = () => {
       const st = useTowerStore.getState();
       if (st.aiSpectateMode !== 'running') return;
 
@@ -121,9 +132,38 @@ export function AiAutoPlayOverlay() {
           }
           break;
       }
-    }, AI_STEP_INTERVAL_MS);
+    };
 
-    return () => window.clearInterval(timer);
+    const tick = (now: number) => {
+      if (useTowerStore.getState().aiSpectateMode !== 'running') return;
+
+      if (speedRef.current === 'normal') {
+        frameCounter += 1;
+        if (frameCounter >= AI_NORMAL_FRAMES_PER_STEP) {
+          frameCounter = 0;
+          lastStepAt = now;
+          executeOneAiStep();
+        }
+      } else {
+        if (now - lastStepAt >= AI_FAST_STEP_INTERVAL_MS) {
+          frameCounter = 0;
+          lastStepAt = now;
+          executeOneAiStep();
+        }
+      }
+
+      if (useTowerStore.getState().aiSpectateMode === 'running') {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [aiSpectateMode]);
 
   if (IS_STANDARD_EDITION || aiSpectateMode === 'off') {
@@ -155,7 +195,7 @@ export function AiAutoPlayOverlay() {
         id="ai-spectate-controls"
         role="region"
         aria-label="AI自動遊玩觀戰控制列"
-        className="rpg-panel-brass fixed bottom-4 left-1/2 z-[90] flex w-[calc(100%-24px)] max-w-[540px] -translate-x-1/2 flex-col gap-2 rounded-xl border-[#4ea8e0]/80 bg-[#111827]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md sm:flex-row sm:items-center sm:justify-between"
+        className="rpg-panel-brass fixed bottom-4 left-1/2 z-[90] flex w-[calc(100%-24px)] max-w-[660px] -translate-x-1/2 flex-col gap-2 rounded-xl border-[#4ea8e0]/80 bg-[#111827]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.75)] backdrop-blur-md md:flex-row md:items-center md:justify-between"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#4ea8e0]/60 bg-[#13293d] text-[#86caff]">
@@ -187,13 +227,52 @@ export function AiAutoPlayOverlay() {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {/* Speed Selector: 正常 (20幀/格) vs 倍速 (高速) */}
+          <div
+            id="ai-speed-selector"
+            role="group"
+            aria-label="播放速度"
+            className="flex items-center rounded-md border border-[#324660] bg-[#0c1320] p-0.5"
+          >
+            <button
+              id="btn-ai-speed-normal"
+              type="button"
+              aria-pressed={aiSpectateSpeed === 'normal'}
+              onClick={() => setAiSpectateSpeed('normal')}
+              title="正常速度（20 幀移動 1 格）"
+              className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-bold transition-colors ${
+                aiSpectateSpeed === 'normal'
+                  ? 'bg-[#1b4063] text-[#bfe3ff] shadow-inner ring-1 ring-[#4ea8e0]/70'
+                  : 'text-[#8ea0ba] hover:text-[#d5e3f5]'
+              }`}
+            >
+              <Gauge className="h-3 w-3" />
+              正常
+            </button>
+            <button
+              id="btn-ai-speed-fast"
+              type="button"
+              aria-pressed={aiSpectateSpeed === 'fast'}
+              onClick={() => setAiSpectateSpeed('fast')}
+              title="倍速播放（勇者高速移動）"
+              className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-bold transition-colors ${
+                aiSpectateSpeed === 'fast'
+                  ? 'bg-[#4f3414] text-[#ffd67a] shadow-inner ring-1 ring-[#e29b38]/80'
+                  : 'text-[#8ea0ba] hover:text-[#f2ca74]'
+              }`}
+            >
+              <FastForward className="h-3 w-3" />
+              倍速
+            </button>
+          </div>
+
           <button
             id="btn-ai-toggle-pause"
             type="button"
             disabled={isFinished}
             onClick={togglePauseAiAutoPlay}
-            className="rpg-btn-gold flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45"
+            className="rpg-btn-gold flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45"
           >
             {isRunning ? (
               <>
@@ -212,7 +291,7 @@ export function AiAutoPlayOverlay() {
             id="btn-ai-exit"
             type="button"
             onClick={stopAiAutoPlay}
-            className="flex items-center gap-1 rounded-md border border-[#e05353]/70 bg-[#6b1d1d] px-3 py-1.5 text-xs font-bold text-[#ffecec] transition-colors hover:bg-[#852525]"
+            className="flex items-center gap-1 rounded-md border border-[#e05353]/70 bg-[#6b1d1d] px-2.5 py-1.5 text-xs font-bold text-[#ffecec] transition-colors hover:bg-[#852525]"
           >
             <LogOut className="h-3.5 w-3.5" />
             退出AI自動遊玩

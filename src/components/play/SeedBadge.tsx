@@ -61,9 +61,7 @@ export function SeedBadge({ runSeed, difficulty = 'normal', compact = false }: S
   const diffMeta =
     difficulty === 'easy'
       ? { label: '簡單', cls: 'bg-[#3da8ff]/20 text-[#86caff]' }
-      : difficulty === 'hard'
-        ? { label: '困難', cls: 'bg-[#e05353]/20 text-[#f79494]' }
-        : { label: '一般', cls: 'bg-[#44b878]/20 text-[#7fe3ab]' };
+      : { label: '一般', cls: 'bg-[#44b878]/20 text-[#7fe3ab]' };
 
   return (
     <div

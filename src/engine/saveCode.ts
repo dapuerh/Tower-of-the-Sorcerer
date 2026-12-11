@@ -11,15 +11,13 @@ import { createInitialRuntime } from './gameLogic';
 import { parseSeedCode } from './randomTower';
 
 const FACING_LIST: readonly Direction[] = ['down', 'left', 'right', 'up'];
-const DIFF_TO_CODE: Record<GameDifficulty, 'e' | 'n' | 'h'> = {
+const DIFF_TO_CODE: Record<GameDifficulty, 'e' | 'n'> = {
   easy: 'e',
   normal: 'n',
-  hard: 'h',
 };
 const CODE_TO_DIFF: Record<string, GameDifficulty> = {
   e: 'easy',
   n: 'normal',
-  h: 'hard',
 };
 
 interface FloorDiffPayload {
@@ -35,7 +33,7 @@ interface ShareSavePayloadV1 {
   h: string;
   /** 隨機生成碼（固定地圖模式為 null） */
   s: string | null;
-  /** 難度代碼：e=簡單, n=一般, h=困難 */
+  /** 難度代碼：e=簡單, n=一般 */
   d: 'e' | 'n' | 'h';
   /** 當前樓層 */
   f: number;
@@ -447,6 +445,13 @@ export async function decodeShareSaveCode(
     };
   }
 
+  if (parsed.d === 'h') {
+    return {
+      ok: false,
+      reason: 'expired',
+      message: '此存檔碼已過期',
+    };
+  }
   const difficulty: GameDifficulty = CODE_TO_DIFF[parsed.d] ?? 'normal';
   const parsedSeed = parsed.s ? parseSeedCode(parsed.s) : null;
   const baseRuntime = createInitialRuntime(
@@ -510,8 +515,7 @@ export async function decodeShareSaveCode(
   const facing: Direction = FACING_LIST[facingIdx] ?? 'up';
   const status: GameRuntimeState['status'] =
     parsed.st === 1 ? 'victory' : parsed.st === 2 ? 'gameover' : 'playing';
-  const diffLabel =
-    difficulty === 'easy' ? '簡單' : difficulty === 'hard' ? '困難' : '一般';
+  const diffLabel = difficulty === 'easy' ? '簡單' : '一般';
 
   const restored: GameRuntimeState = {
     ...baseRuntime,

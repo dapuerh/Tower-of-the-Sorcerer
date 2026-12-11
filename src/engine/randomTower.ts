@@ -1067,27 +1067,6 @@ const DIFFICULTY_PROFILES: Record<GameDifficulty, DifficultyGenerationProfile> =
     potionBase: 3,
     potionBonusChance: 0.0,
   },
-  /** 困難難度：每層怪物大幅增加（約 +42%），攻防寶石、暴傷寶石與血瓶明顯縮減，極度考驗路線規劃與商店精算 */
-  hard: {
-    corridorClearPassChance: 0.04,
-    corridorMonsterMin: 2,
-    corridorMonsterMax: 5,
-    stubMonsterChance: 0.78,
-    deadEndRewardGuardChance: 1.0,
-    extraDeadEndMonsterChance: 0.74,
-    roomDoorMonsterChance: 0.96,
-    smallRoomMonsterChance: 0.92,
-    largeRoomMonsterMin: 2,
-    largeRoomMonsterMax: 3,
-    redGemBase: 1,
-    redGemBonusChance: 0.6,
-    blueGemBase: 1,
-    blueGemBonusChance: 0.6,
-    yellowGemBase: 0,
-    yellowGemBonusChance: 0.5,
-    potionBase: 2,
-    potionBonusChance: 0.2,
-  },
 };
 
 export function generateRandomTower(
@@ -1979,10 +1958,7 @@ export function generateRandomTower(
         if (rng() < diffProfile.extraDeadEndMonsterChance) {
           const m = pickFloorMonster();
           if (m) grid[entrance.y][entrance.x] = `monster:${m.id}`;
-          if (difficulty === 'hard' && chain.length >= 3 && rng() < 0.35) {
-            const m2 = pickFloorMonster();
-            if (m2) grid[tip.y][tip.x] = `monster:${m2.id}`;
-          } else if (rng() < 0.16 && project.items.key_yellow) {
+          if (rng() < 0.16 && project.items.key_yellow) {
             grid[tip.y][tip.x] = 'item:key_yellow';
           }
         } else if (rng() < 0.14 && project.items.key_yellow) {
@@ -2112,8 +2088,7 @@ export function generateRandomTower(
       const maxByLen = Math.max(
         diffProfile.corridorMonsterMin,
         Math.floor(
-          corridorCandidates.length /
-            (difficulty === 'hard' ? 3 : difficulty === 'easy' ? 6 : 4),
+          corridorCandidates.length / (difficulty === 'easy' ? 6 : 4),
         ),
       );
       const targetCorridorMonsters = randInt(

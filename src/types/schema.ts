@@ -1,6 +1,6 @@
 export type KeyColor = 'yellow' | 'blue' | 'red';
 export type Direction = 'up' | 'down' | 'left' | 'right';
-export type GameDifficulty = 'easy' | 'normal' | 'hard';
+export type GameDifficulty = 'easy' | 'normal';
 export type MonsterTrait =
   | 'first_strike'
   | 'magic_attack'
