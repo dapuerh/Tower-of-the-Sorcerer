@@ -5,14 +5,20 @@ export type MonsterTrait =
   | 'first_strike'
   | 'magic_attack'
   | 'poison'
+  | 'weaken'
+  | 'life_drain'
+  | 'sturdy'
   | 'irritable'
   | 'frenzied'
   | 'ferocious';
 export type PoisonLevel = 0 | 1 | 2 | 3;
+export type WeakenLevel = 0 | 1 | 2 | 3;
+export type EndingRank = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
 
 export interface HeroStatuses {
   poisonLevel: PoisonLevel;
-  /** 預留其他異常狀態（如衰弱、詛咒等）可與中毒疊加顯示 */
+  weakenLevel?: WeakenLevel;
+  /** 預留其他異常狀態（如詛咒、燃燒等）可與中毒／衰弱疊加顯示 */
   extra?: string[];
 }
 
@@ -23,12 +29,19 @@ export interface HeroTools {
 
 export interface PoisonStageConfig {
   damagePerStep: number;
-  /** 0 ~ 1 之間的觸發機率（例如 0.2 代表 20%） */
+  /** 0 ~ 1 之間的觸發機率（例如 0.06 代表怪物每次攻擊 6% 機率觸發） */
   triggerChance: number;
 }
 
 export interface PoisonConfig {
   stages: [PoisonStageConfig, PoisonStageConfig, PoisonStageConfig];
+}
+
+export interface CombatThresholdConfig {
+  /** 攻擊力臨界點（預設 20）：勇者攻擊低於怪物防禦在 0~atkThreshold 內造成 1 點傷害，超過則為 0 */
+  atkThreshold: number;
+  /** 防禦力臨界點（預設 20）：勇者防禦高於怪物攻擊在 0~defThreshold 內受到 1 點傷害，超過則為 0 */
+  defThreshold: number;
 }
 
 export interface GridPos {
@@ -76,6 +89,8 @@ export interface GameConfig {
   bossMonsterId?: string;
   trueBossMonsterId?: string;
   poison: PoisonConfig;
+  /** 勇者攻防臨界點設定（僅供後台調整，遊戲面板不顯示） */
+  combatThresholds?: CombatThresholdConfig;
   /** 隨機生成模式：除固定樓層（-1F/0F/25F/51F）外，每次重啟遊戲自動重新隨機生成每層地形與怪物 */
   randomMode: boolean;
 }
@@ -233,6 +248,8 @@ export interface GameRuntimeState {
   floorStairs: Record<number, FloorStairPositions>;
   runSeed: string | null;
   difficulty?: GameDifficulty;
+  /** 本局除 51 層與隱藏層（-1/F）外所有一般樓層怪物之 EXP 總和，用於結算 F~A 結局等級 */
+  totalNormalMonsterExp?: number;
   shopPurchases: number;
   status: 'playing' | 'victory' | 'gameover';
   endingType?: EndingType;
@@ -268,23 +285,32 @@ export interface BattleSession {
   monsterMaxHp: number;
   monsterHp: number;
   monsterAtk: number;
+  monsterBaseDef: number;
   monsterDef: number;
   monsterCritRate: number;
   monsterCritDamage: number;
   monsterTraits: MonsterTrait[];
   heroStartHp: number;
   heroHp: number;
+  heroBaseAtk: number;
+  heroBaseDef: number;
   heroAtk: number;
   heroDef: number;
   heroCritRate: number;
   heroCritDamage: number;
   heroPoisonLevel: PoisonLevel;
+  heroWeakenLevel: WeakenLevel;
+  atkThreshold: number;
+  defThreshold: number;
   nextAttacker: 'hero' | 'monster';
   turnCount: number;
   lastAction: {
     attacker: 'hero' | 'monster';
     damage: number;
     isCrit?: boolean;
+    drainedHp?: number;
+    triggeredPoisonLevel?: PoisonLevel;
+    triggeredWeakenLevel?: WeakenLevel;
     seq: number;
   } | null;
   outcome: 'ongoing' | 'victory' | 'defeat';

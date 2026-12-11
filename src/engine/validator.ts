@@ -123,9 +123,9 @@ export function validateTowerProject(raw: unknown): ValidationResult {
   }
 
   const defaultPoisonStages: GameConfig['poison']['stages'] = [
-    { damagePerStep: 5, triggerChance: 0.2 },
-    { damagePerStep: 10, triggerChance: 0.4 },
-    { damagePerStep: 20, triggerChance: 0.4 },
+    { damagePerStep: 5, triggerChance: 0.06 },
+    { damagePerStep: 10, triggerChance: 0.12 },
+    { damagePerStep: 20, triggerChance: 0.18 },
   ];
 
   const normalizedPoison: GameConfig['poison'] = (() => {
@@ -147,20 +147,34 @@ export function validateTowerProject(raw: unknown): ValidationResult {
     return { stages: defaultPoisonStages };
   })();
 
+  const rawThresholds = isObject(config.combatThresholds) ? config.combatThresholds : null;
+  const normalizedThresholds = {
+    atkThreshold:
+      rawThresholds && isFiniteNumber(rawThresholds.atkThreshold)
+        ? Math.max(0, Math.round(rawThresholds.atkThreshold))
+        : 20,
+    defThreshold:
+      rawThresholds && isFiniteNumber(rawThresholds.defThreshold)
+        ? Math.max(0, Math.round(rawThresholds.defThreshold))
+        : 20,
+  };
+
   const normalizedConfig: GameConfig = {
     ...(raw.config as unknown as GameConfig),
     randomMode: typeof config.randomMode === 'boolean' ? config.randomMode : true,
     poison: normalizedPoison,
+    combatThresholds: normalizedThresholds,
     shop: isObject(config.shop)
       ? (config.shop as unknown as GameConfig['shop'])
       : {
-          name: '神秘商人',
+          name: '金幣商店',
           pricingMode: 'linear',
           baseCost: 20,
-          costStep: 10,
+          costStep: 3,
           hpGain: 400,
-          atkGain: 4,
-          defGain: 4,
+          atkGain: 2,
+          defGain: 2,
+          antidoteCost: 30,
         },
   };
 

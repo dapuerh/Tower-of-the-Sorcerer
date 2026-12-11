@@ -1025,47 +1025,47 @@ interface DifficultyGenerationProfile {
 }
 
 const DIFFICULTY_PROFILES: Record<GameDifficulty, DifficultyGenerationProfile> = {
-  /** 簡單難度：每層怪物明顯減少（約 -35%），攻防寶石、暴傷寶石與血瓶大幅增加，適合輕鬆體驗全塔探索 */
+  /** 簡單難度：針對新版金幣商店（+3/+2/+2）、20 點攻防臨界點與衰弱／吸血／堅固屬性，進一步調降怪物密度並提升寶石與血瓶補給 */
   easy: {
-    corridorClearPassChance: 0.28,
+    corridorClearPassChance: 0.32,
     corridorMonsterMin: 1,
     corridorMonsterMax: 2,
-    stubMonsterChance: 0.16,
-    deadEndRewardGuardChance: 0.45,
-    extraDeadEndMonsterChance: 0.1,
-    roomDoorMonsterChance: 0.68,
-    smallRoomMonsterChance: 0.32,
+    stubMonsterChance: 0.14,
+    deadEndRewardGuardChance: 0.42,
+    extraDeadEndMonsterChance: 0.08,
+    roomDoorMonsterChance: 0.64,
+    smallRoomMonsterChance: 0.28,
     largeRoomMonsterMin: 1,
     largeRoomMonsterMax: 1,
     redGemBase: 4,
-    redGemBonusChance: 0.5,
+    redGemBonusChance: 0.65,
     blueGemBase: 4,
-    blueGemBonusChance: 0.5,
+    blueGemBonusChance: 0.65,
     yellowGemBase: 1,
-    yellowGemBonusChance: 0.5,
+    yellowGemBonusChance: 0.6,
     potionBase: 4,
-    potionBonusChance: 0.2,
+    potionBonusChance: 0.4,
   },
-  /** 一般難度：對應新版寶石數值（+1/+3）平衡每層怪物與面板屬性補給，中後期與雙 BOSS 兼具挑戰與穩健通關體驗 */
+  /** 一般難度：對應新版金幣商店（+3/+2/+2）、20 點臨界點與衰弱／吸血／堅固／每擊中毒，微幅下調死路雜怪並補充攻防寶石與血瓶 */
   normal: {
-    corridorClearPassChance: 0.1,
+    corridorClearPassChance: 0.12,
     corridorMonsterMin: 1,
     corridorMonsterMax: 3,
-    stubMonsterChance: 0.4,
-    deadEndRewardGuardChance: 1.0,
-    extraDeadEndMonsterChance: 0.34,
-    roomDoorMonsterChance: 0.94,
-    smallRoomMonsterChance: 0.6,
+    stubMonsterChance: 0.34,
+    deadEndRewardGuardChance: 0.96,
+    extraDeadEndMonsterChance: 0.28,
+    roomDoorMonsterChance: 0.9,
+    smallRoomMonsterChance: 0.56,
     largeRoomMonsterMin: 1,
     largeRoomMonsterMax: 2,
     redGemBase: 2,
-    redGemBonusChance: 0.6,
+    redGemBonusChance: 0.8,
     blueGemBase: 2,
-    blueGemBonusChance: 0.6,
+    blueGemBonusChance: 0.8,
     yellowGemBase: 1,
-    yellowGemBonusChance: 0.0,
+    yellowGemBonusChance: 0.2,
     potionBase: 3,
-    potionBonusChance: 0.0,
+    potionBonusChance: 0.5,
   },
 };
 
@@ -1102,7 +1102,10 @@ export function generateRandomTower(
 
   const monsterPowerScore = (m: MonsterDef): number => {
     const effAtk = m.traits.includes('magic_attack') ? m.atk * 1.85 : m.atk;
-    return m.hp * (effAtk + m.def);
+    const effHp = m.traits.includes('sturdy')
+      ? Math.max(m.hp, Math.round(m.hp * Math.max(40, (effAtk + m.def) * 0.22)))
+      : m.hp;
+    return effHp * (effAtk + m.def);
   };
 
   const nonBossMonsters = allMonsters

@@ -180,25 +180,65 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
             </div>
           </div>
 
+          {/* Combat Thresholds (Backend-only, hidden from Play HUD) */}
+          <div className="border-t border-[#2c3445] pt-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#f2ca74]">
+                勇者攻防臨界點（僅後台可調，遊戲面板不顯示）
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field
+                label="攻擊力臨界點（預設 20）"
+                value={draft.combatThresholds?.atkThreshold ?? 20}
+                onChange={(atkThreshold) =>
+                  setDraft((d) => ({
+                    ...d,
+                    combatThresholds: {
+                      atkThreshold,
+                      defThreshold: d.combatThresholds?.defThreshold ?? 20,
+                    },
+                  }))
+                }
+              />
+              <Field
+                label="防禦力臨界點（預設 20）"
+                value={draft.combatThresholds?.defThreshold ?? 20}
+                onChange={(defThreshold) =>
+                  setDraft((d) => ({
+                    ...d,
+                    combatThresholds: {
+                      atkThreshold: d.combatThresholds?.atkThreshold ?? 20,
+                      defThreshold,
+                    },
+                  }))
+                }
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#8d96a8]">
+              攻防差落於 0～臨界點內造成 1 點傷害，超過臨界點則為 0 點傷害。
+            </p>
+          </div>
+
           {/* Status Effect Config (3-Stage Poison) */}
           <div className="border-t border-[#2c3445] pt-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-[#6ef09a]">
-                三階段中毒規則（HP ≤ 0 直接 Game Over）
+                三階段中毒規則（怪物每次攻擊判定 · HP ≤ 0 直接 Game Over）
               </span>
             </div>
             <div className="flex flex-col gap-2">
               {([0, 1, 2] as const).map((idx) => {
                 const st = draft.poison?.stages?.[idx] ?? {
                   damagePerStep: [5, 10, 20][idx],
-                  triggerChance: [0.2, 0.4, 0.4][idx],
+                  triggerChance: [0.06, 0.12, 0.18][idx],
                 };
                 const updateStage = (patch: Partial<typeof st>) => {
                   setDraft((d) => {
                     const baseStages = d.poison?.stages ?? [
-                      { damagePerStep: 5, triggerChance: 0.2 },
-                      { damagePerStep: 10, triggerChance: 0.4 },
-                      { damagePerStep: 20, triggerChance: 0.4 },
+                      { damagePerStep: 5, triggerChance: 0.06 },
+                      { damagePerStep: 10, triggerChance: 0.12 },
+                      { damagePerStep: 20, triggerChance: 0.18 },
                     ];
                     const nextStages = [...baseStages] as GameConfig['poison']['stages'];
                     nextStages[idx] = { ...nextStages[idx], ...patch };
@@ -214,7 +254,7 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
                     <div className="text-xs font-semibold text-[#d4dce8]">
                       中毒 {idx + 1} 級
                       <div className="text-[10px] font-normal text-[#8d96a8]">
-                        {idx === 0 ? '正常狀態打怪' : `中毒 ${idx} 級打怪`}
+                        {idx === 0 ? '怪物攻擊正常勇者' : `怪物攻擊中毒 ${idx} 級勇者`}
                       </div>
                     </div>
                     <Field
@@ -223,7 +263,7 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
                       onChange={(damagePerStep) => updateStage({ damagePerStep })}
                     />
                     <Field
-                      label="觸發機率 (%)"
+                      label="每擊機率 (%)"
                       value={Math.round(st.triggerChance * 100)}
                       onChange={(pct) =>
                         updateStage({ triggerChance: Math.min(100, Math.max(0, pct)) / 100 })

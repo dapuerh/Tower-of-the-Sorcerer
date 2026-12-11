@@ -3,7 +3,7 @@
   "meta": {
     "title": "終焉魔塔（15×15 · 53 層完整版）",
     "description": "共 53 層（-1F 隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、51F 固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
-    "updatedAt": "2026-12-10T17:00:15.303Z"
+    "updatedAt": "2026-12-11T08:02:42.973Z"
   },
   "config": {
     "gridWidth": 15,
@@ -28,13 +28,13 @@
       "y": 13
     },
     "shop": {
-      "name": "古塔金幣商店",
+      "name": "金幣商店",
       "pricingMode": "linear",
       "baseCost": 20,
-      "costStep": 10,
+      "costStep": 3,
       "hpGain": 400,
-      "atkGain": 4,
-      "defGain": 4,
+      "atkGain": 2,
+      "defGain": 2,
       "antidoteCost": 30
     },
     "bossMonsterId": "demon_lord",
@@ -43,19 +43,23 @@
       "stages": [
         {
           "damagePerStep": 5,
-          "triggerChance": 0.2
+          "triggerChance": 0.06
         },
         {
           "damagePerStep": 10,
-          "triggerChance": 0.4
+          "triggerChance": 0.12
         },
         {
           "damagePerStep": 20,
-          "triggerChance": 0.4
+          "triggerChance": 0.18
         }
       ]
     },
-    "randomMode": true
+    "randomMode": true,
+    "combatThresholds": {
+      "atkThreshold": 20,
+      "defThreshold": 20
+    }
   },
   "monsters": {
     "slime_green": {
@@ -199,7 +203,8 @@
       "color": "#6f8f67",
       "spriteKey": "monster_zombie",
       "traits": [
-        "poison"
+        "poison",
+        "weaken"
       ]
     },
     "imp_fire": {
@@ -370,7 +375,8 @@
       "color": "#a3264d",
       "spriteKey": "monster_bat_vampire",
       "traits": [
-        "first_strike"
+        "first_strike",
+        "life_drain"
       ]
     },
     "spider_widow": {
@@ -400,7 +406,8 @@
       "color": "#68b2d4",
       "spriteKey": "monster_ghost",
       "traits": [
-        "magic_attack"
+        "magic_attack",
+        "weaken"
       ]
     },
     "elemental_fire": {
@@ -442,7 +449,9 @@
       "exp": 47,
       "color": "#5b4682",
       "spriteKey": "monster_boss",
-      "traits": []
+      "traits": [
+        "weaken"
+      ]
     },
     "knight_boss": {
       "id": "knight_boss",
@@ -499,7 +508,8 @@
       "spriteKey": "monster_ghost",
       "traits": [
         "first_strike",
-        "magic_attack"
+        "magic_attack",
+        "weaken"
       ]
     },
     "elemental_ice": {
@@ -533,14 +543,16 @@
     "golem_stone": {
       "id": "golem_stone",
       "name": "石像鬼魔像",
-      "hp": 1300,
+      "hp": 18,
       "atk": 210,
       "def": 125,
       "gold": 130,
       "exp": 70,
       "color": "#757d8a",
       "spriteKey": "monster_golem",
-      "traits": []
+      "traits": [
+        "sturdy"
+      ]
     },
     "scorpion_king": {
       "id": "scorpion_king",
@@ -561,7 +573,7 @@
     "golem_iron": {
       "id": "golem_iron",
       "name": "黑鐵魔像",
-      "hp": 1480,
+      "hp": 24,
       "atk": 235,
       "def": 148,
       "gold": 152,
@@ -569,7 +581,8 @@
       "color": "#475569",
       "spriteKey": "monster_golem",
       "traits": [
-        "irritable"
+        "irritable",
+        "sturdy"
       ]
     },
     "reaper_soul": {
@@ -584,7 +597,8 @@
       "spriteKey": "monster_reaper",
       "traits": [
         "first_strike",
-        "frenzied"
+        "frenzied",
+        "life_drain"
       ]
     },
     "elemental_storm": {
@@ -628,7 +642,8 @@
       "spriteKey": "monster_bat_vampire",
       "traits": [
         "first_strike",
-        "irritable"
+        "irritable",
+        "life_drain"
       ]
     },
     "vampire_countess": {
@@ -643,7 +658,8 @@
       "spriteKey": "monster_vampire",
       "traits": [
         "magic_attack",
-        "irritable"
+        "irritable",
+        "life_drain"
       ]
     },
     "knight_paladin_dark": {
@@ -703,13 +719,14 @@
       "spriteKey": "monster_vampire",
       "traits": [
         "first_strike",
-        "frenzied"
+        "frenzied",
+        "life_drain"
       ]
     },
     "golem_obsidian": {
       "id": "golem_obsidian",
       "name": "黑曜石巨像",
-      "hp": 2250,
+      "hp": 32,
       "atk": 355,
       "def": 205,
       "gold": 215,
@@ -717,7 +734,8 @@
       "color": "#3b2f4a",
       "spriteKey": "monster_golem",
       "traits": [
-        "irritable"
+        "irritable",
+        "sturdy"
       ]
     },
     "reaper_abyss": {
@@ -790,7 +808,8 @@
       "spriteKey": "monster_lich",
       "traits": [
         "magic_attack",
-        "poison"
+        "poison",
+        "weaken"
       ]
     },
     "dragon_crimson": {
@@ -835,7 +854,8 @@
       "traits": [
         "magic_attack",
         "poison",
-        "frenzied"
+        "frenzied",
+        "weaken"
       ]
     },
     "reaper_overlord": {
@@ -890,7 +910,7 @@
       "atk": 680,
       "def": 390,
       "gold": 800,
-      "exp": 500,
+      "exp": 5000,
       "color": "#b51d2d",
       "spriteKey": "monster_demon_lord",
       "traits": [
@@ -906,7 +926,7 @@
       "atk": 880,
       "def": 520,
       "gold": 2000,
-      "exp": 1000,
+      "exp": 20000,
       "color": "#c026d3",
       "spriteKey": "monster_true_boss",
       "traits": [

@@ -111,6 +111,9 @@ export function AiAutoPlayOverlay() {
         case 'shop_cure':
           st.buyShopCurePoison();
           break;
+        case 'shop_cure_weaken':
+          st.buyShopCureWeaken();
+          break;
         case 'shop_buy':
           st.buyShopStat(act.stat);
           break;

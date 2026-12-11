@@ -12,13 +12,15 @@ import {
   RotateCcw,
   Save,
   Shield,
+  ShieldOff,
   Skull,
   Sparkles,
   Sword,
   Trophy,
 } from 'lucide-react';
 import { IS_STANDARD_EDITION } from '../../config/edition';
-import { getPoisonStage } from '../../engine/gameLogic';
+import { getEffectiveHeroCombatStats, WEAKEN_STAT_MULTIPLIERS } from '../../engine/combat';
+import { computeEndingRank, getPoisonStage } from '../../engine/gameLogic';
 import { useIsPortrait } from '../../hooks/useIsPortrait';
 import { useTowerStore } from '../../store/useTowerStore';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -31,6 +33,27 @@ import { RestartConfirmModal } from './RestartConfirmModal';
 import { SeedBadge } from './SeedBadge';
 import { StartScreen } from './StartScreen';
 import { VirtualDPad } from './VirtualDPad';
+
+function getEndingRankBadgeStyle(rank: string): string {
+  switch (rank) {
+    case 'SS':
+      return 'border-[#e879f9] bg-gradient-to-br from-[#581c87] via-[#7e22ce] to-[#b45309] text-[#fef08a] shadow-[0_0_18px_rgba(232,121,249,0.55)]';
+    case 'S':
+      return 'border-[#f5c536] bg-gradient-to-br from-[#78350f] to-[#b45309] text-[#fef08a] shadow-[0_0_14px_rgba(245,197,54,0.45)]';
+    case 'A':
+      return 'border-[#44b878] bg-[#143625] text-[#7fe3ab]';
+    case 'B':
+      return 'border-[#4ea8e0] bg-[#13293d] text-[#9ad4ff]';
+    case 'C':
+      return 'border-[#2dd4bf] bg-[#123332] text-[#7ae8da]';
+    case 'D':
+      return 'border-[#e29b38] bg-[#302212] text-[#f5c77e]';
+    case 'E':
+      return 'border-[#64748b] bg-[#1e2430] text-[#cbd5e1]';
+    default:
+      return 'border-[#9ca3af]/50 bg-[#1a1d24] text-[#9ca3af]';
+  }
+}
 
 export function PlayView() {
   const project = useTowerStore((s) => s.project);
@@ -153,8 +176,13 @@ export function PlayView() {
   // Stackable hero abnormal status tags
   const poisonLevel = runtime.hero.statuses?.poisonLevel ?? 0;
   const poisonStage = poisonLevel > 0 ? getPoisonStage(project, poisonLevel as 1 | 2 | 3) : null;
+  const effHeroStats = getEffectiveHeroCombatStats(runtime.hero);
+  const weakenLevel = effHeroStats.weakenLevel;
+  const weakenPct = Math.round((WEAKEN_STAT_MULTIPLIERS[weakenLevel] ?? 1) * 100);
   const extraStatuses = runtime.hero.statuses?.extra ?? [];
-  const hasAnyAbnormal = poisonLevel > 0 || extraStatuses.length > 0;
+  const hasAnyAbnormal = poisonLevel > 0 || weakenLevel > 0 || extraStatuses.length > 0;
+
+  const endingRank = runtime.status !== 'playing' ? computeEndingRank(runtime) : null;
 
   const statusBarNode = (
     <div
@@ -183,6 +211,15 @@ export function PlayView() {
               中毒 {poisonLevel} 級（-{poisonStage.damagePerStep}）
             </span>
           )}
+          {weakenLevel > 0 && (
+            <span
+              id="hud-status-weaken"
+              className="inline-flex items-center gap-1 rounded border border-[#a855f7]/65 bg-[#2a173d] px-1.5 py-0.5 text-[11px] font-bold text-[#d8b4fe]"
+            >
+              <ShieldOff className="h-3 w-3" />
+              衰弱 {weakenLevel} 級（攻防 ×{weakenPct}%）
+            </span>
+          )}
           {extraStatuses.map((st, idx) => (
             <span
               key={`${st}-${idx}`}
@@ -202,6 +239,32 @@ export function PlayView() {
       className={`flex min-h-[38px] w-full items-center justify-center rounded-md border px-3 py-1.5 text-center text-xs font-medium ${toneStyle}`}
     >
       {msg?.text ?? '使用方向鍵 / WASD、虛擬方向鍵盤或點擊相鄰格開始探索魔塔。'}
+    </div>
+  );
+
+  const endingRankCardNode = endingRank && (
+    <div
+      id="ending-rank-card"
+      className="mt-1 flex w-full max-w-sm items-center justify-between gap-3 rounded-lg border border-[#3a4559] bg-[#10141e]/90 px-3.5 py-2.5 text-left"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] font-semibold tracking-wider text-[#9aa5ba]">
+          結局等級評定
+        </div>
+        <div className="mt-0.5 text-xs font-bold text-[#ebe4d3]">{endingRank.label}</div>
+        <div className="font-mono-num mt-0.5 text-[11px] text-[#7fd9ad]">
+          獲得 EXP {runtime.hero.exp.toLocaleString()}
+          {endingRank.rank !== 'S' && endingRank.rank !== 'SS' && endingRank.normalTotalExp > 0
+            ? `（${endingRank.expPct.toFixed(1)}% / ${endingRank.normalTotalExp.toLocaleString()}）`
+            : ''}
+        </div>
+      </div>
+      <div
+        id="ending-rank-badge"
+        className={`font-mono-num flex h-12 min-w-[52px] shrink-0 items-center justify-center rounded-lg border-2 px-2 text-2xl font-black tracking-wider ${getEndingRankBadgeStyle(endingRank.rank)}`}
+      >
+        {endingRank.rank}
+      </div>
     </div>
   );
 
@@ -234,6 +297,7 @@ export function PlayView() {
           ? '恭喜達成 True End — 擊敗深淵真.BOSS！'
           : '恭喜達成 Normal End — 擊敗 51F 終焉魔王！'}
       </div>
+      {endingRankCardNode}
       <p className="text-xs leading-relaxed text-[#d6cebc]">
         {runtime.endingType === 'true_end'
           ? '你救出了 25F 的神秘賢者、突破 51F 魔王殿，並深入 -1F 隱藏地牢徹底討伐【真.BOSS·虛空主宰】！'
@@ -264,6 +328,7 @@ export function PlayView() {
         <Skull className="h-5 w-5" />
         Game Over — 勇者倒下了
       </div>
+      {endingRankCardNode}
       <p className="text-xs text-[#e0b8b8]">
         勇者生命值已歸零，請讀取先前的存檔或重新挑戰魔塔。
       </p>
@@ -412,9 +477,11 @@ export function PlayView() {
                     <Sword className="h-3.5 w-3.5 shrink-0 text-[#e8984c]" />
                     <span
                       id="hud-stat-atk"
-                      className="font-mono-num text-[11px] font-bold text-[#f4b97f] sm:text-xs"
+                      className={`font-mono-num text-[11px] font-bold sm:text-xs ${
+                        weakenLevel > 0 ? 'text-[#d8b4fe]' : 'text-[#f4b97f]'
+                      }`}
                     >
-                      {hero.atk.toLocaleString()}
+                      {effHeroStats.atk.toLocaleString()}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-0.5">
@@ -431,9 +498,11 @@ export function PlayView() {
                     <Shield className="h-3.5 w-3.5 shrink-0 text-[#5fa4f0]" />
                     <span
                       id="hud-stat-def"
-                      className="font-mono-num text-[11px] font-bold text-[#8fc2f7] sm:text-xs"
+                      className={`font-mono-num text-[11px] font-bold sm:text-xs ${
+                        weakenLevel > 0 ? 'text-[#d8b4fe]' : 'text-[#8fc2f7]'
+                      }`}
                     >
-                      {hero.def.toLocaleString()}
+                      {effHeroStats.def.toLocaleString()}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-0.5" title="暴擊率 / 暴擊傷害">

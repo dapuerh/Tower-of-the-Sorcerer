@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Biohazard, Copy, Flame, Plus, ShieldAlert, Trash2, Zap } from 'lucide-react';
+import { Biohazard, Copy, Droplets, Flame, Plus, Shield, ShieldAlert, ShieldOff, Trash2, Zap } from 'lucide-react';
 import {
   calculateCombat,
   clampCritDamage,
@@ -23,6 +23,7 @@ interface MonsterTableProps {
 
 export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
   const monstersMap = useTowerStore((s) => s.project.monsters);
+  const projectConfig = useTowerStore((s) => s.project.config);
   const upsertMonster = useTowerStore((s) => s.upsertMonster);
   const duplicateMonster = useTowerStore((s) => s.duplicateMonster);
   const deleteMonster = useTowerStore((s) => s.deleteMonster);
@@ -116,7 +117,7 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
       </div>
 
       <div className="overflow-x-auto">
-        <table id="monster-crud-table" className="w-full min-w-[1140px] border-collapse text-left text-xs">
+        <table id="monster-crud-table" className="w-full min-w-[1180px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[#2e3748] text-[11px] text-[#98a1b2]">
               <th className="py-2 pr-2">外觀 / 圖示</th>
@@ -135,7 +136,7 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
           </thead>
           <tbody className="divide-y divide-[#202634]">
             {monsters.map((m) => {
-              const combat = calculateCombat({ atk: simAtk, def: simDef, hp: simHp }, m);
+              const combat = calculateCombat({ atk: simAtk, def: simDef, hp: simHp }, m, projectConfig);
               const effCrit = getEffectiveMonsterCrit(m);
 
               return (
@@ -279,7 +280,10 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
                         <span>魔攻</span>
                       </label>
 
-                      <label className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]">
+                      <label
+                        title="怪物每擊 6%→1級 / 12%→2級 / 18%→3級"
+                        className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
+                      >
                         <input
                           type="checkbox"
                           checked={m.traits.includes('poison')}
@@ -288,6 +292,48 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
                         />
                         <Biohazard className="h-3 w-3 text-[#6ef09a]" />
                         <span>中毒</span>
+                      </label>
+
+                      <label
+                        title="怪物每擊 6%→1級(×0.8) / 12%→2級(×0.65) / 18%→3級(×0.5)"
+                        className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={m.traits.includes('weaken')}
+                          onChange={() => toggleTrait(m, 'weaken')}
+                          className="accent-[#a855f7]"
+                        />
+                        <ShieldOff className="h-3 w-3 text-[#d8b4fe]" />
+                        <span>衰弱</span>
+                      </label>
+
+                      <label
+                        title="怪物每擊 6% 吸取勇者（總HP × 3% + 33）生命"
+                        className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={m.traits.includes('life_drain')}
+                          onChange={() => toggleTrait(m, 'life_drain')}
+                          className="accent-[#ec4899]"
+                        />
+                        <Droplets className="h-3 w-3 text-[#f9a8d4]" />
+                        <span>吸血</span>
+                      </label>
+
+                      <label
+                        title="堅固：勇者攻擊力超過怪物防禦力時，怪物防禦力 = 勇者攻擊力"
+                        className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={m.traits.includes('sturdy')}
+                          onChange={() => toggleTrait(m, 'sturdy')}
+                          className="accent-[#94a3b8]"
+                        />
+                        <Shield className="h-3 w-3 text-[#cbd5e1]" />
+                        <span>堅固</span>
                       </label>
 
                       {CRIT_TRAIT_LIST.map((ct) => {

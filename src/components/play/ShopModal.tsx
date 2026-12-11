@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Biohazard, Coins, Heart, Shield, Sword, X } from 'lucide-react';
+import { Biohazard, Coins, Heart, Shield, ShieldOff, Sword, X } from 'lucide-react';
+import { normalizeWeakenLevel } from '../../engine/combat';
 import { getShopCost } from '../../engine/gameLogic';
 import { useTowerStore } from '../../store/useTowerStore';
 import { SpritePreview } from '../common/SpritePreview';
@@ -12,6 +13,7 @@ export function ShopModal() {
   const runtime = useTowerStore((s) => s.runtime);
   const buyShopStat = useTowerStore((s) => s.buyShopStat);
   const buyShopCurePoison = useTowerStore((s) => s.buyShopCurePoison);
+  const buyShopCureWeaken = useTowerStore((s) => s.buyShopCureWeaken);
 
   // Hotkey Q to close/leave shop (disabled during AI Spectate)
   useEffect(() => {
@@ -41,10 +43,14 @@ export function ShopModal() {
   const cost = getShopCost(shop, runtime.shopPurchases);
   const canAfford = runtime.hero.gold >= cost;
 
-  const antidoteCost = Math.max(0, shop.antidoteCost ?? 30);
+  const cureCost = Math.max(0, shop.antidoteCost ?? 30);
   const poisonLevel = runtime.hero.statuses?.poisonLevel ?? 0;
   const isPoisoned = poisonLevel > 0;
-  const canCurePoison = isPoisoned && runtime.hero.gold >= antidoteCost;
+  const canCurePoison = isPoisoned && runtime.hero.gold >= cureCost;
+
+  const weakenLevel = normalizeWeakenLevel(runtime.hero.statuses);
+  const isWeakened = weakenLevel > 0;
+  const canCureWeaken = isWeakened && runtime.hero.gold >= cureCost;
 
   const options: {
     stat: 'hp' | 'atk' | 'def';
@@ -88,7 +94,9 @@ export function ShopModal() {
               <SpritePreview spriteKey="npc_shop" size={34} alt={shop.name} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-[#f2ca74]">{shop.name}</h3>
+              <h3 id="shop-modal-title" className="text-base font-bold text-[#f2ca74]">
+                {shop.name}
+              </h3>
               <p className="text-xs text-[#98a1b2]">
                 {shop.pricingMode === 'linear'
                   ? `能力強化每次遞增 +${shop.costStep} 金幣（已購買 ${runtime.shopPurchases} 次）`
@@ -138,7 +146,7 @@ export function ShopModal() {
               type="button"
               disabled={!canAfford}
               onClick={() => buyShopStat(opt.stat)}
-              className="rpg-btn flex items-center justify-between rounded-md px-3.5 py-3 text-left disabled:cursor-not-allowed disabled:opacity-45"
+              className="rpg-btn flex items-center justify-between rounded-md px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-45"
             >
               <div className="flex items-center gap-2.5">
                 {opt.icon}
@@ -159,7 +167,7 @@ export function ShopModal() {
             type="button"
             disabled={!canCurePoison}
             onClick={buyShopCurePoison}
-            className="rpg-btn mt-1 flex items-center justify-between rounded-md border-[#2d5a42] px-3.5 py-3 text-left disabled:cursor-not-allowed disabled:opacity-45"
+            className="rpg-btn mt-1 flex items-center justify-between rounded-md border-[#2d5a42] px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-45"
           >
             <div className="flex items-center gap-2.5">
               <Biohazard className="h-4 w-4 text-[#4cd97b]" />
@@ -178,12 +186,41 @@ export function ShopModal() {
               </div>
             </div>
             <span className="font-mono-num rounded bg-[#141822] px-2.5 py-1 text-xs font-bold text-[#6ef09a]">
-              -{antidoteCost} G
+              -{cureCost} G
+            </span>
+          </button>
+
+          {/* Fixed-price Cure Weaken Service */}
+          <button
+            id="shop-buy-cure-weaken"
+            type="button"
+            disabled={!canCureWeaken}
+            onClick={buyShopCureWeaken}
+            className="rpg-btn flex items-center justify-between rounded-md border-[#5a3b7a] px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <div className="flex items-center gap-2.5">
+              <ShieldOff className="h-4 w-4 text-[#c084fc]" />
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-[#ebe4d3]">
+                  <span>解除衰弱</span>
+                  <span className="rounded bg-[#2b1a3f] px-1.5 py-0.5 text-[10px] font-bold text-[#d8b4fe]">
+                    固定價
+                  </span>
+                </div>
+                <div className="text-xs font-semibold text-[#d8b4fe]">
+                  {isWeakened
+                    ? `解除目前【衰弱 ${weakenLevel} 級】狀態`
+                    : '目前未衰弱（無需治療）'}
+                </div>
+              </div>
+            </div>
+            <span className="font-mono-num rounded bg-[#141822] px-2.5 py-1 text-xs font-bold text-[#d8b4fe]">
+              -{cureCost} G
             </span>
           </button>
         </div>
 
-        {!canAfford && !canCurePoison && (
+        {!canAfford && !canCurePoison && !canCureWeaken && (
           <p className="mt-3 text-center text-xs text-[#f58484]">
             金幣不足，擊敗怪物累積金幣後再回來吧！
           </p>

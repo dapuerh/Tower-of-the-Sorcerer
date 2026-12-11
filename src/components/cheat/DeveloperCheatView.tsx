@@ -14,12 +14,13 @@ import {
   clampCritDamage,
   clampCritRate,
   getEffectiveHeroCrit,
+  normalizeWeakenLevel,
 } from '../../engine/combat';
 import { type DeveloperCheatPayload, useTowerStore } from '../../store/useTowerStore';
-import type { ItemDef, PoisonLevel } from '../../types/schema';
+import type { ItemDef, PoisonLevel, WeakenLevel } from '../../types/schema';
 import { SpritePreview } from '../common/SpritePreview';
 
-const EXTRA_STATUS_PRESETS = ['衰弱', '詛咒', '燃燒'];
+const EXTRA_STATUS_PRESETS = ['詛咒', '燃燒'];
 
 function buildDraftFromStore(): DeveloperCheatPayload {
   const { runtime } = useTowerStore.getState();
@@ -38,6 +39,7 @@ function buildDraftFromStore(): DeveloperCheatPayload {
       teleporter: Boolean(runtime.hero.tools?.teleporter),
     },
     poisonLevel: (runtime.hero.statuses?.poisonLevel ?? 0) as PoisonLevel,
+    weakenLevel: normalizeWeakenLevel(runtime.hero.statuses),
     extraStatuses: [...(runtime.hero.statuses?.extra ?? [])],
     targetFloor: runtime.currentFloor,
     flags: { ...(runtime.flags ?? {}) },
@@ -413,6 +415,26 @@ export function DeveloperCheatView() {
                   <option value={1}>中毒 1 級</option>
                   <option value={2}>中毒 2 級</option>
                   <option value={3}>中毒 3 級</option>
+                </select>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs text-[#d8b4fe]">
+                <span>衰弱階段</span>
+                <select
+                  id="cheat-weaken-level"
+                  value={draft.weakenLevel ?? 0}
+                  onChange={(e) =>
+                    updateDraft((d) => ({
+                      ...d,
+                      weakenLevel: Number(e.target.value) as WeakenLevel,
+                    }))
+                  }
+                  className="rpg-inset rounded px-2.5 py-1 text-xs font-semibold text-[#ebe4d3] outline-none"
+                >
+                  <option value={0}>0（正常）</option>
+                  <option value={1}>衰弱 1 級（×0.8）</option>
+                  <option value={2}>衰弱 2 級（×0.65）</option>
+                  <option value={3}>衰弱 3 級（×0.5）</option>
                 </select>
               </label>
 

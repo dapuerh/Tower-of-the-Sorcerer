@@ -1,6 +1,7 @@
 import type {
   CellId,
   Direction,
+  EndingRank,
   EndingType,
   FloatingEffect,
   FloorDef,
@@ -18,7 +19,9 @@ import {
   calculateCombat,
   clampCritDamage,
   clampCritRate,
+  getCombatThresholds,
   getEffectiveHeroCrit,
+  normalizeWeakenLevel,
 } from './combat';
 import { applyAutoOpenIronGates } from './gates';
 import { generateRandomTower } from './randomTower';
@@ -165,12 +168,30 @@ export function createInitialRuntime(
 
   const diffLabel = difficulty === 'easy' ? '簡單' : '一般';
 
+  // 計算除 51 層與隱藏層（<0）外，所有一般樓層怪物之總 EXP，供結局 F~A 等級排名結算
+  let totalNormalMonsterExp = 0;
+  const hiddenFloorNums = new Set(
+    project.floors.filter((f) => f.hidden || f.floorNumber < 0 || f.floorNumber >= 51).map((f) => f.floorNumber),
+  );
+  for (const [fKey, grid] of Object.entries(floorGrids)) {
+    const fNum = Number(fKey);
+    if (fNum < 0 || fNum >= 51 || hiddenFloorNums.has(fNum)) continue;
+    for (const row of grid) {
+      for (const cell of row) {
+        const resolved = resolveCell(cell, project);
+        if (resolved.kind === 'monster') {
+          totalNormalMonsterExp += Math.max(0, resolved.monster.exp);
+        }
+      }
+    }
+  }
+
   return {
     hero: {
       ...heroStats,
       pos: spawnPos,
       facing: 'up',
-      statuses: { poisonLevel: 0 },
+      statuses: { poisonLevel: 0, weakenLevel: 0 },
       tools: { ...initialTools },
     },
     currentFloor: targetFloor,
@@ -179,6 +200,7 @@ export function createInitialRuntime(
     floorStairs,
     runSeed,
     difficulty,
+    totalNormalMonsterExp,
     shopPurchases: 0,
     status: 'playing',
     endingType: undefined,
@@ -272,9 +294,9 @@ export interface MoveOutcome {
 }
 
 const FALLBACK_POISON_STAGES = [
-  { damagePerStep: 5, triggerChance: 0.2 },
-  { damagePerStep: 10, triggerChance: 0.4 },
-  { damagePerStep: 20, triggerChance: 0.4 },
+  { damagePerStep: 5, triggerChance: 0.06 },
+  { damagePerStep: 10, triggerChance: 0.12 },
+  { damagePerStep: 20, triggerChance: 0.18 },
 ] as const;
 
 export function getPoisonStage(project: TowerProjectData, level: 1 | 2 | 3) {
@@ -365,7 +387,12 @@ export function attemptMove(
   const prevPoisonLevel = normalizePoisonLevel(
     runtime.hero.statuses as { poisonLevel?: number; poisoned?: boolean } | undefined,
   );
-  const heroStatuses = { poisonLevel: prevPoisonLevel };
+  const prevWeakenLevel = normalizeWeakenLevel(runtime.hero.statuses);
+  const heroStatuses = {
+    ...runtime.hero.statuses,
+    poisonLevel: prevPoisonLevel,
+    weakenLevel: prevWeakenLevel,
+  };
 
   const facing: Direction =
     dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right';
@@ -739,12 +766,14 @@ export function attemptMove(
   // Monster deterministic combat (+ 3-stage probabilistic poison progression + Boss ending branch + Iron Gate auto-open)
   if (resolved.kind === 'monster') {
     const { monster } = resolved;
-    const combat = calculateCombat(runtime.hero, monster);
+    const thresholds = getCombatThresholds(project.config);
+    const combat = calculateCombat(runtime.hero, monster, thresholds);
 
     if (!combat.canDefeat) {
+      const minNeededAtk = Math.max(1, monster.def - thresholds.atkThreshold);
       const warningText =
         combat.reason === 'cannot_pierce'
-          ? `無法破防【${monster.name}】！（需要攻擊 > ${monster.def}）`
+          ? `無法破防【${monster.name}】！（需有效攻擊 ≥ ${minNeededAtk}）`
           : `血量不足以擊敗【${monster.name}】！（預計損血 ${combat.totalHpLoss}，目前 HP ${runtime.hero.hp}）`;
 
       return {
@@ -768,19 +797,21 @@ export function attemptMove(
     const bossBranch = resolveBossVictoryBranch(monster, runtime, project);
     const isVictory = bossBranch.isVictory;
 
-    // 3-stage poison trigger / escalation check
+    // 3-stage poison trigger / escalation check (per monster hit)
     let nextPoisonLevel: 0 | 1 | 2 | 3 = prevPoisonLevel;
     let poisonTriggered = false;
-    if (!isVictory && monster.traits.includes('poison') && prevPoisonLevel < 3) {
-      const targetStageLevel = (prevPoisonLevel + 1) as 1 | 2 | 3;
-      const stageCfg = getPoisonStage(project, targetStageLevel);
-      if (rng() < stageCfg.triggerChance) {
-        nextPoisonLevel = targetStageLevel;
-        poisonTriggered = true;
+    if (!isVictory && monster.traits.includes('poison')) {
+      for (let hitIdx = 0; hitIdx < combat.heroHitsTaken && nextPoisonLevel < 3; hitIdx++) {
+        const targetStageLevel = (nextPoisonLevel + 1) as 1 | 2 | 3;
+        const stageCfg = getPoisonStage(project, targetStageLevel);
+        if (rng() < stageCfg.triggerChance) {
+          nextPoisonLevel = targetStageLevel;
+          poisonTriggered = true;
+        }
       }
     }
 
-    const nextStatuses = { poisonLevel: nextPoisonLevel };
+    const nextStatuses = { ...heroStatuses, poisonLevel: nextPoisonLevel };
 
     const nextHero = {
       ...runtime.hero,
@@ -1003,6 +1034,88 @@ export function purchaseShopCurePoison(
       'success',
     ),
   };
+}
+
+export function purchaseShopCureWeaken(
+  runtime: GameRuntimeState,
+  project: TowerProjectData,
+): GameRuntimeState {
+  const shop = project.config.shop;
+  const cost = Math.max(0, shop.antidoteCost ?? 30);
+  const currentWeaken = normalizeWeakenLevel(runtime.hero.statuses);
+
+  if (currentWeaken === 0) {
+    return {
+      ...runtime,
+      lastMessage: nextMsg('目前沒有衰弱狀態，無需購買解除衰弱服務。', 'info'),
+    };
+  }
+
+  if (runtime.hero.gold < cost) {
+    return {
+      ...runtime,
+      lastMessage: nextMsg(`金幣不足！解除衰弱服務固定需要 ${cost} 金幣。`, 'warning'),
+    };
+  }
+
+  return {
+    ...runtime,
+    hero: {
+      ...runtime.hero,
+      gold: runtime.hero.gold - cost,
+      statuses: {
+        ...runtime.hero.statuses,
+        weakenLevel: 0,
+      },
+    },
+    lastMessage: nextMsg(
+      `花費 ${cost} 金幣向 ${shop.name} 恢復元氣，已解除衰弱 ${currentWeaken} 級狀態！`,
+      'success',
+    ),
+  };
+}
+
+export interface EndingRankSummary {
+  rank: EndingRank;
+  expPct: number;
+  normalTotalExp: number;
+  label: string;
+}
+
+/**
+ * 計算結局等級階級（F / E / D / C / B / A / S / SS）：
+ * - 擊敗隱藏層終極 BOSS（true_end）-> 無論 EXP 如何皆為 SS
+ * - 擊敗 51 層魔王（normal_end 或 defeated_boss_51）-> 無論 EXP 如何皆為 S
+ * - 其餘依「已獲得 EXP / 一般樓層（不含 51 層與隱藏層）怪物 EXP 總和」百分比：
+ *   F: 0~14.9% | E: 15~29.9% | D: 30~49.9% | C: 50~64.9% | B: 65~79.9% | A: >=80%
+ */
+export function computeEndingRank(runtime: GameRuntimeState): EndingRankSummary {
+  const normalTotalExp = Math.max(0, runtime.totalNormalMonsterExp ?? 0);
+  const rawPct = normalTotalExp > 0 ? (runtime.hero.exp / normalTotalExp) * 100 : 0;
+  const expPct = Math.max(0, Math.round(rawPct * 10) / 10);
+
+  if (runtime.endingType === 'true_end' || runtime.flags?.defeated_true_boss) {
+    return { rank: 'SS', expPct, normalTotalExp, label: '傳奇真結局 · 虛空討伐者' };
+  }
+  if (runtime.endingType === 'normal_end' || runtime.flags?.defeated_boss_51) {
+    return { rank: 'S', expPct, normalTotalExp, label: '魔王討伐者 · 巔峰勇者' };
+  }
+  if (rawPct >= 80) {
+    return { rank: 'A', expPct, normalTotalExp, label: '精銳攻略者（80% 以上）' };
+  }
+  if (rawPct >= 65) {
+    return { rank: 'B', expPct, normalTotalExp, label: '資深冒險者（65% ~ 79.9%）' };
+  }
+  if (rawPct >= 50) {
+    return { rank: 'C', expPct, normalTotalExp, label: '熟練勇者（50% ~ 64.9%）' };
+  }
+  if (rawPct >= 30) {
+    return { rank: 'D', expPct, normalTotalExp, label: '中階探索者（30% ~ 49.9%）' };
+  }
+  if (rawPct >= 15) {
+    return { rank: 'E', expPct, normalTotalExp, label: '初階冒險者（15% ~ 29.9%）' };
+  }
+  return { rank: 'F', expPct, normalTotalExp, label: '見習勇者（0% ~ 14.9%）' };
 }
 
 export interface FloorMonsterEntry {

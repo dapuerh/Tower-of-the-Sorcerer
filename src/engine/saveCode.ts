@@ -65,6 +65,8 @@ interface ShareSavePayloadV1 {
   dc: number;
   /** 0=playing, 1=victory, 2=gameover */
   st: 0 | 1 | 2;
+  /** 衰弱等級 (0~3) */
+  wl?: 0 | 1 | 2 | 3;
   et?: EndingType;
   fl?: Record<string, boolean>;
   vr?: Record<string, number>;
@@ -176,6 +178,7 @@ export function computeProjectBalanceHash(project: TowerProjectData): string {
       initialHero: project.config.initialHero,
       shop: project.config.shop,
       poison: project.config.poison ?? null,
+      combatThresholds: project.config.combatThresholds ?? { atkThreshold: 20, defThreshold: 20 },
     },
     monsters,
     items,
@@ -330,6 +333,8 @@ export async function encodeShareSaveCode(
     st: runtime.status === 'victory' ? 1 : runtime.status === 'gameover' ? 2 : 0,
   };
 
+  const weakenLvl = runtime.hero.statuses?.weakenLevel ?? 0;
+  if (weakenLvl > 0) payload.wl = weakenLvl;
   if (runtime.endingType) payload.et = runtime.endingType;
   if (Object.keys(truthyFlags).length > 0) payload.fl = truthyFlags;
   if (Object.keys(nonZeroVars).length > 0) payload.vr = nonZeroVars;
@@ -542,7 +547,13 @@ export async function decodeShareSaveCode(
       keys: { yellow: kY, blue: kB, red: kR },
       pos: { x: px, y: py },
       facing,
-      statuses: { poisonLevel, extra: [] },
+      statuses: {
+        poisonLevel,
+        weakenLevel: (typeof parsed.wl === 'number'
+          ? Math.min(3, Math.max(0, Math.round(parsed.wl)))
+          : 0) as 0 | 1 | 2 | 3,
+        extra: [],
+      },
       tools: {
         monsterBook: Boolean(hasBook),
         teleporter: Boolean(hasTeleporter),

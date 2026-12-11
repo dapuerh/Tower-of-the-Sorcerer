@@ -1,7 +1,10 @@
 import {
   calculateCombat,
+  computeLifeDrainAmount,
   getEffectiveHeroCrit,
   getEffectiveMonsterCrit,
+  LIFE_DRAIN_CHANCE,
+  normalizeWeakenLevel,
 } from './combat';
 import { getPoisonStage, getShopCost } from './gameLogic';
 import { resolveCell } from './tileResolver';
@@ -10,6 +13,7 @@ import type {
   GameRuntimeState,
   GridPos,
   HeroStats,
+  HeroStatuses,
   ItemDef,
   KeyColor,
   MonsterDef,
@@ -21,6 +25,7 @@ export type AiAction =
   | { kind: 'teleport'; floorNumber: number; reason: string }
   | { kind: 'shop_buy'; stat: 'hp' | 'atk' | 'def'; reason: string }
   | { kind: 'shop_cure'; reason: string }
+  | { kind: 'shop_cure_weaken'; reason: string }
   | { kind: 'shop_close'; reason: string }
   | { kind: 'confirm_hidden'; reason: string }
   | { kind: 'wait'; reason: string }
@@ -71,14 +76,14 @@ interface CombatEstimate {
 
 /**
  * 精準戰鬥損血估算：
- * - expectedLoss：同時計入勇者暴擊減回合與怪物暴擊增傷，用於最優路線性價比（ROI）評估。
- * - safeLoss：含暴擊變異安全緩衝，用於生死安全門檻，避免被暴擊意外秒殺。
+ * - 完整支援攻防臨界點（20）、堅固、衰弱有效面板、暴擊期望與吸血額外損血。
  */
 function estimateCombat(
-  hero: HeroStats,
+  hero: HeroStats & { statuses?: Partial<HeroStatuses> },
   monster: MonsterDef,
+  project?: TowerProjectData,
 ): CombatEstimate {
-  const combat = calculateCombat(hero, monster);
+  const combat = calculateCombat(hero, monster, project?.config);
   if (!combat.canDefeat) {
     return {
       canDefeat: false,
@@ -88,7 +93,9 @@ function estimateCombat(
       hitsTaken: Infinity,
     };
   }
-  if (combat.totalHpLoss === 0) {
+
+  const hasLifeDrain = monster.traits.includes('life_drain');
+  if (combat.totalHpLoss === 0 && !hasLifeDrain) {
     return {
       canDefeat: true,
       baseLoss: 0,
@@ -106,7 +113,11 @@ function estimateCombat(
   const effHeroDmg = Math.max(1, combat.heroDmgPerHit * heroCritMult);
   const expTurns = Math.max(1, Math.min(combat.turns, Math.ceil(monster.hp / effHeroDmg)));
   const expHits = monster.traits.includes('first_strike') ? expTurns : Math.max(0, expTurns - 1);
-  const expectedLoss = Math.ceil(expHits * combat.monsterDmgPerHit * monsterCritMult);
+  const drainPerHit = hasLifeDrain ? computeLifeDrainAmount(hero.hp) : 0;
+  const expDrainLoss = hasLifeDrain ? Math.ceil(expHits * LIFE_DRAIN_CHANCE * drainPerHit * 1.25) : 0;
+  const safeDrainPad = hasLifeDrain && expHits >= 1 ? drainPerHit : 0;
+
+  const expectedLoss = Math.ceil(expHits * combat.monsterDmgPerHit * monsterCritMult) + expDrainLoss;
 
   const critPad = monster.traits.includes('ferocious')
     ? 1.48
@@ -121,12 +132,12 @@ function estimateCombat(
       : 0;
   const safeLoss = Math.max(
     expectedLoss,
-    Math.ceil(combat.totalHpLoss * monsterCritMult * critPad) + oneCritMargin,
+    Math.ceil(combat.totalHpLoss * monsterCritMult * critPad) + oneCritMargin + safeDrainPad,
   );
 
   return {
     canDefeat: true,
-    baseLoss: combat.totalHpLoss,
+    baseLoss: combat.totalHpLoss + expDrainLoss,
     expectedLoss,
     safeLoss,
     hitsTaken: combat.heroHitsTaken,
@@ -146,6 +157,7 @@ function heroProgressSignature(runtime: GameRuntimeState): string {
     h.keys.red,
     h.tools?.teleporter ? 1 : 0,
     h.statuses?.poisonLevel ?? 0,
+    normalizeWeakenLevel(h.statuses),
     f.saved_npc_25 ? 1 : 0,
     f.defeated_boss_51 ? 1 : 0,
     Math.floor(h.hp / 120),
@@ -678,7 +690,9 @@ function evaluateFreeClusterBehind(
 function shouldShopNow(runtime: GameRuntimeState, project: TowerProjectData): boolean {
   const shop = project.config.shop;
   const poisonLevel = runtime.hero.statuses?.poisonLevel ?? 0;
-  if (poisonLevel > 0 && runtime.hero.gold >= (shop.antidoteCost ?? 30)) {
+  const weakenLevel = normalizeWeakenLevel(runtime.hero.statuses);
+  const cureCost = shop.antidoteCost ?? 30;
+  if ((poisonLevel > 0 || weakenLevel > 0) && runtime.hero.gold >= cureCost) {
     return true;
   }
   return runtime.hero.gold >= getShopCost(shop, runtime.shopPurchases);
@@ -686,7 +700,7 @@ function shouldShopNow(runtime: GameRuntimeState, project: TowerProjectData): bo
 
 /**
  * 精準商店加點決策：
- * 1. 中毒必先解毒。
+ * 1. 中毒／衰弱必先治療。
  * 2. 若已備戰 51/F 魔王或 -1/F 真.BOSS，直接模擬加血／加攻／加防對魔王戰剩餘血量的最大化！
  * 3. 一般推層期，依據動態邊際省血值（hpPerAtk vs hpPerDef vs 血量安全線）選擇最高效屬性！
  */
@@ -697,9 +711,13 @@ function findBestShopAction(
 ): AiAction {
   const shop = project.config.shop;
   const poisonLevel = runtime.hero.statuses?.poisonLevel ?? 0;
+  const weakenLevel = normalizeWeakenLevel(runtime.hero.statuses);
   const cureCost = shop.antidoteCost ?? 30;
   if (poisonLevel > 0 && runtime.hero.gold >= cureCost) {
-    return { kind: 'shop_cure', reason: '於商店解除中毒狀態' };
+    return { kind: 'shop_cure', reason: '於金幣商店解除中毒狀態' };
+  }
+  if (weakenLevel > 0 && runtime.hero.gold >= cureCost) {
+    return { kind: 'shop_cure_weaken', reason: '於金幣商店解除衰弱狀態' };
   }
 
   const cost = getShopCost(shop, runtime.shopPurchases);
@@ -718,7 +736,7 @@ function findBestShopAction(
     if (boss) {
       const h = runtime.hero;
       const evalMargin = (cand: HeroStats): number => {
-        const est = estimateCombat(cand, boss);
+        const est = estimateCombat({ ...cand, statuses: h.statuses }, boss, project);
         if (!est.canDefeat) return -1e9 + cand.atk * 1000;
         return cand.hp - est.expectedLoss;
       };
@@ -1243,23 +1261,37 @@ export function computeNextAiAction(
     highestNormalVisited,
   );
 
-  // ===== 規則 0：中毒緊急處理（絕不帶毒長時間趕路） =====
+  // ===== 規則 0：中毒／衰弱緊急處理（絕不帶異常長時間戰鬥趕路） =====
+  const weakenLevel = normalizeWeakenLevel(runtime.hero.statuses);
+  const cureCost = project.config.shop.antidoteCost ?? 30;
   if (poisonLevel > 0) {
     if (curAnalysis.antidoteNode && curAnalysis.antidoteNode.safeHpLoss < runtime.hero.hp * 0.6) {
       return moveFromNode(runtime.hero.pos, curAnalysis.antidoteNode, `${fNum}/F · 急取解毒藥水`);
     }
-    const cureCost = project.config.shop.antidoteCost ?? 30;
     if (runtime.hero.gold >= cureCost) {
       if (curAnalysis.shopNode && curAnalysis.shopNode.safeHpLoss < runtime.hero.hp * 0.6) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${fNum}/F · 前往商店解毒`);
+        return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${fNum}/F · 前往金幣商店解毒`);
       }
       if (canTeleportHere) {
         const shopF = [...runtime.visitedFloors]
           .filter((vf) => vf >= 1 && vf <= 50 && vf !== fNum && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
           .sort((a, b) => b - a)[0];
         if (shopF !== undefined) {
-          return { kind: 'teleport', floorNumber: shopF, reason: `中毒急救：傳送至 ${shopF}/F 商店解毒` };
+          return { kind: 'teleport', floorNumber: shopF, reason: `中毒急救：傳送至 ${shopF}/F 金幣商店解毒` };
         }
+      }
+    }
+  }
+  if (weakenLevel > 0 && runtime.hero.gold >= cureCost) {
+    if (curAnalysis.shopNode && curAnalysis.shopNode.safeHpLoss < runtime.hero.hp * 0.6) {
+      return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${fNum}/F · 前往金幣商店解除衰弱`);
+    }
+    if (canTeleportHere) {
+      const shopF = [...runtime.visitedFloors]
+        .filter((vf) => vf >= 1 && vf <= 50 && vf !== fNum && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
+        .sort((a, b) => b - a)[0];
+      if (shopF !== undefined) {
+        return { kind: 'teleport', floorNumber: shopF, reason: `衰弱急救：傳送至 ${shopF}/F 金幣商店恢復` };
       }
     }
   }

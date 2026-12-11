@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { LogOut, Swords } from 'lucide-react';
+import { computeHeroBaseDamage } from '../../engine/combat';
 import { useTowerStore } from '../../store/useTowerStore';
-import type { MonsterTrait, PoisonLevel } from '../../types/schema';
+import type { MonsterTrait, PoisonLevel, WeakenLevel } from '../../types/schema';
 import { SpritePreview } from '../common/SpritePreview';
 
 function formatMonsterTraits(traits: MonsterTrait[]): string {
@@ -10,15 +11,20 @@ function formatMonsterTraits(traits: MonsterTrait[]): string {
   if (traits.includes('first_strike')) labels.push('先攻');
   if (traits.includes('magic_attack')) labels.push('魔攻');
   if (traits.includes('poison')) labels.push('中毒');
+  if (traits.includes('weaken')) labels.push('衰弱');
+  if (traits.includes('life_drain')) labels.push('吸血');
+  if (traits.includes('sturdy')) labels.push('堅固');
   if (traits.includes('irritable')) labels.push('暴躁');
   if (traits.includes('frenzied')) labels.push('狂暴');
   if (traits.includes('ferocious')) labels.push('兇暴');
   return labels.length > 0 ? labels.join(' · ') : '無';
 }
 
-function formatHeroStatus(poisonLevel: PoisonLevel): string {
-  if (poisonLevel === 0) return '正常';
-  return `中毒 ${poisonLevel} 級`;
+function formatHeroStatus(poisonLevel: PoisonLevel, weakenLevel: WeakenLevel): string {
+  const parts: string[] = [];
+  if (poisonLevel > 0) parts.push(`中毒 ${poisonLevel} 級`);
+  if (weakenLevel > 0) parts.push(`衰弱 ${weakenLevel} 級`);
+  return parts.length > 0 ? parts.join(' · ') : '正常';
 }
 
 export function BattleModal() {
@@ -44,22 +50,33 @@ export function BattleModal() {
       return () => window.clearTimeout(doneTimer);
     }
 
-    // Crisp classic Magic Tower pacing; accelerated only when AI Spectate is in 倍速 mode
-    const heroDmg = Math.max(1, battle.heroAtk - battle.monsterDef);
+    const heroDmg = Math.max(
+      1,
+      computeHeroBaseDamage(
+        battle.heroAtk,
+        battle.monsterBaseDef,
+        battle.monsterTraits,
+        battle.atkThreshold,
+      ),
+    );
     const estTurns = Math.ceil(battle.monsterMaxHp / heroDmg);
     const stepDelay = isAiFast
-      ? estTurns >= 14
-        ? 45
-        : 80
-      : estTurns >= 14
-        ? 150
-        : estTurns >= 7
-          ? 220
-          : 280;
+      ? estTurns >= 20
+        ? 30
+        : estTurns >= 12
+          ? 45
+          : 80
+      : estTurns >= 25
+        ? 75
+        : estTurns >= 14
+          ? 145
+          : estTurns >= 7
+            ? 210
+            : 270;
 
     const timer = window.setTimeout(() => {
       stepBattle();
-    }, battle.turnCount === 0 ? (isAiFast ? 90 : 250) : stepDelay);
+    }, battle.turnCount === 0 ? (isAiFast ? 90 : 240) : stepDelay);
 
     return () => window.clearTimeout(timer);
   }, [battle, aiSpectateMode, aiSpectateSpeed, stepBattle, finishBattle]);
@@ -85,7 +102,11 @@ export function BattleModal() {
   const monsterWasHit = battle.lastAction?.attacker === 'hero';
   const heroWasHit = battle.lastAction?.attacker === 'monster';
   const lastWasCrit = Boolean(battle.lastAction?.isCrit);
+  const lastDrainedHp = battle.lastAction?.drainedHp ?? 0;
+  const lastTrigPoison = battle.lastAction?.triggeredPoisonLevel;
+  const lastTrigWeaken = battle.lastAction?.triggeredWeakenLevel;
   const lostSoFar = Math.max(0, battle.heroStartHp - battle.heroHp);
+  const hasAbnormal = battle.heroPoisonLevel > 0 || battle.heroWeakenLevel > 0;
 
   const monsterHpPct =
     battle.monsterMaxHp > 0
@@ -148,7 +169,7 @@ export function BattleModal() {
           </div>
         </div>
 
-        {/* Main Classic Symmetrical Body */}
+        {/* Main Classic Symmetrical Body (NO colons anywhere) */}
         <div className="grid grid-cols-2 gap-4 px-5 py-4">
           {/* LEFT: Monster */}
           <div className="flex items-start gap-3">
@@ -191,7 +212,7 @@ export function BattleModal() {
 
             <div className="min-w-0 flex-1 space-y-1 text-xs">
               <div className="flex items-baseline justify-between gap-2 border-b border-[#3a4252]/70 pb-1">
-                <span className="text-[#c8d0de]">生命：</span>
+                <span className="text-[#c8d0de]">生命</span>
                 <span
                   id="battle-monster-hp"
                   className={`font-mono-num text-sm font-bold ${
@@ -202,28 +223,29 @@ export function BattleModal() {
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[#c8d0de]">攻擊力：</span>
+                <span className="text-[#c8d0de]">攻擊力</span>
                 <span id="battle-monster-atk" className="font-mono-num font-bold text-[#f4b97f]">
                   {battle.monsterAtk}
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[#c8d0de]">防禦力：</span>
+                <span className="text-[#c8d0de]">防禦力</span>
                 <span id="battle-monster-def" className="font-mono-num font-bold text-[#8fc2f7]">
                   {battle.monsterDef}
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="shrink-0 text-[#c8d0de]">暴擊：</span>
+                <span className="shrink-0 text-[#c8d0de]">暴擊</span>
                 <span id="battle-monster-crit" className="font-mono-num font-bold text-[#f5c536]">
                   {battle.monsterCritRate}% / {battle.monsterCritDamage}%
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="shrink-0 text-[#c8d0de]">屬性：</span>
+                <span className="shrink-0 text-[#c8d0de]">屬性</span>
                 <span
                   id="battle-monster-traits"
                   className="truncate font-semibold text-[#7fe3ab]"
+                  title={formatMonsterTraits(battle.monsterTraits)}
                 >
                   {formatMonsterTraits(battle.monsterTraits)}
                 </span>
@@ -231,7 +253,7 @@ export function BattleModal() {
             </div>
           </div>
 
-          {/* RIGHT: Hero (mirrored just like classic Magic Tower) */}
+          {/* RIGHT: Hero (mirrored, NO colons) */}
           <div className="flex items-start justify-end gap-3">
             <div className="min-w-0 flex-1 space-y-1 text-xs">
               <div className="flex items-baseline justify-between gap-2 border-b border-[#3a4252]/70 pb-1">
@@ -243,36 +265,47 @@ export function BattleModal() {
                 >
                   {battle.heroHp}
                 </span>
-                <span className="text-[#c8d0de]">：生命</span>
+                <span className="text-[#c8d0de]">生命</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span id="battle-hero-atk" className="font-mono-num font-bold text-[#f4b97f]">
+                <span
+                  id="battle-hero-atk"
+                  className={`font-mono-num font-bold ${
+                    battle.heroWeakenLevel > 0 ? 'text-[#d8b4fe]' : 'text-[#f4b97f]'
+                  }`}
+                >
                   {battle.heroAtk}
                 </span>
-                <span className="text-[#c8d0de]">：攻擊力</span>
+                <span className="text-[#c8d0de]">攻擊力</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span id="battle-hero-def" className="font-mono-num font-bold text-[#8fc2f7]">
+                <span
+                  id="battle-hero-def"
+                  className={`font-mono-num font-bold ${
+                    battle.heroWeakenLevel > 0 ? 'text-[#d8b4fe]' : 'text-[#8fc2f7]'
+                  }`}
+                >
                   {battle.heroDef}
                 </span>
-                <span className="text-[#c8d0de]">：防禦力</span>
+                <span className="text-[#c8d0de]">防禦力</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span id="battle-hero-crit" className="font-mono-num font-bold text-[#f5c536]">
                   {battle.heroCritRate}% / {battle.heroCritDamage}%
                 </span>
-                <span className="shrink-0 text-[#c8d0de]">：暴擊</span>
+                <span className="shrink-0 text-[#c8d0de]">暴擊</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span
                   id="battle-hero-traits"
                   className={`truncate font-semibold ${
-                    battle.heroPoisonLevel > 0 ? 'text-[#6ef09a]' : 'text-[#d6deeb]'
+                    hasAbnormal ? 'text-[#d8b4fe]' : 'text-[#d6deeb]'
                   }`}
+                  title={formatHeroStatus(battle.heroPoisonLevel, battle.heroWeakenLevel)}
                 >
-                  {formatHeroStatus(battle.heroPoisonLevel)}
+                  {formatHeroStatus(battle.heroPoisonLevel, battle.heroWeakenLevel)}
                 </span>
-                <span className="shrink-0 text-[#c8d0de]">：屬性</span>
+                <span className="shrink-0 text-[#c8d0de]">屬性</span>
               </div>
             </div>
 
@@ -280,7 +313,7 @@ export function BattleModal() {
               <div
                 className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded border-2 bg-[#171b24] transition-transform duration-100 ${
                   heroWasHit
-                    ? lastWasCrit
+                    ? lastWasCrit || lastDrainedHp > 0
                       ? 'scale-95 border-[#ffd94a] bg-[#4a1c12]'
                       : 'scale-95 border-[#f05c5c] bg-[#3b1c20]'
                     : 'border-[#4ea4e8]'
@@ -290,12 +323,18 @@ export function BattleModal() {
                 {heroWasHit && battle.lastAction && (
                   <span
                     className={`font-mono-num absolute -top-2.5 -left-2 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-bold shadow ${
-                      lastWasCrit
-                        ? 'bg-[#ef4444] text-[#fef08a] ring-1 ring-[#fde047]'
-                        : 'bg-[#d93f3f] text-white'
+                      lastDrainedHp > 0
+                        ? 'bg-[#9333ea] text-[#fef08a] ring-1 ring-[#e879f9]'
+                        : lastWasCrit
+                          ? 'bg-[#ef4444] text-[#fef08a] ring-1 ring-[#fde047]'
+                          : 'bg-[#d93f3f] text-white'
                     }`}
                   >
-                    {lastWasCrit ? `暴擊 -${battle.lastAction.damage}` : `-${battle.lastAction.damage}`}
+                    {lastDrainedHp > 0
+                      ? `吸血 -${battle.lastAction.damage + lastDrainedHp}`
+                      : lastWasCrit
+                        ? `暴擊 -${battle.lastAction.damage}`
+                        : `-${battle.lastAction.damage}`}
                   </span>
                 )}
               </div>
@@ -342,6 +381,15 @@ export function BattleModal() {
                     {battle.lastAction.damage}
                   </strong>{' '}
                   點傷害
+                  {lastDrainedHp > 0 && (
+                    <strong className="ml-1 text-[#e879f9]">【吸血 -{lastDrainedHp}】</strong>
+                  )}
+                  {lastTrigPoison && (
+                    <strong className="ml-1 text-[#6ef09a]">【中毒 {lastTrigPoison} 級】</strong>
+                  )}
+                  {lastTrigWeaken && (
+                    <strong className="ml-1 text-[#d8b4fe]">【衰弱 {lastTrigWeaken} 級】</strong>
+                  )}
                 </span>
               )
             ) : (

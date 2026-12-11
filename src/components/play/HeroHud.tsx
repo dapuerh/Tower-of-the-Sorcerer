@@ -14,7 +14,7 @@ import {
   Sword,
 } from 'lucide-react';
 import { IS_STANDARD_EDITION } from '../../config/edition';
-import { getEffectiveHeroCrit } from '../../engine/combat';
+import { getEffectiveHeroCombatStats, getEffectiveHeroCrit } from '../../engine/combat';
 import { useTowerStore } from '../../store/useTowerStore';
 import { SpritePreview } from '../common/SpritePreview';
 import { SeedBadge } from './SeedBadge';
@@ -38,6 +38,8 @@ export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps
 
   const { hero } = runtime;
   const heroCrit = getEffectiveHeroCrit(hero);
+  const effStats = getEffectiveHeroCombatStats(hero);
+  const isWeakened = effStats.weakenLevel > 0;
   const hasBook = Boolean(hero.tools?.monsterBook);
   const hasTeleporter = Boolean(hero.tools?.teleporter);
 
@@ -103,15 +105,15 @@ export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps
           id="hud-stat-atk"
           icon={<Sword className="h-4 w-4 text-[#e8984c]" />}
           label="攻擊 ATK"
-          value={hero.atk}
-          valueClass="text-[#f4b97f]"
+          value={effStats.atk}
+          valueClass={isWeakened ? 'text-[#d8b4fe]' : 'text-[#f4b97f]'}
         />
         <StatRow
           id="hud-stat-def"
           icon={<Shield className="h-4 w-4 text-[#5fa4f0]" />}
           label="防禦 DEF"
-          value={hero.def}
-          valueClass="text-[#8fc2f7]"
+          value={effStats.def}
+          valueClass={isWeakened ? 'text-[#d8b4fe]' : 'text-[#8fc2f7]'}
         />
         <div className="grid grid-cols-2 gap-1.5">
           <div className="rpg-inset flex items-center justify-between rounded-md px-2.5 py-1.5">

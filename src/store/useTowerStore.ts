@@ -8,12 +8,19 @@ import {
   finalizeBattleVictory,
   startBattleSession,
 } from '../engine/battle';
-import { clampCritDamage, clampCritRate } from '../engine/combat';
+import {
+  clampCritDamage,
+  clampCritRate,
+  computeHeroBaseDamage,
+  getCombatThresholds,
+  getEffectiveHeroCombatStats,
+} from '../engine/combat';
 import {
   attemptMove,
   cloneGrid,
   createInitialRuntime,
   purchaseShopCurePoison,
+  purchaseShopCureWeaken,
   purchaseShopUpgrade,
   teleportToFloor,
 } from '../engine/gameLogic';
@@ -47,7 +54,7 @@ import type {
   TowerProjectData,
 } from '../types/schema';
 
-const PROJECT_STORAGE_KEY = 'magic_tower_project_v15';
+const PROJECT_STORAGE_KEY = 'magic_tower_project_v16';
 const SAVES_STORAGE_KEY = IS_STANDARD_EDITION
   ? 'magic_tower_saves_standard_v1'
   : 'magic_tower_saves_v1';
@@ -63,6 +70,7 @@ export interface DeveloperCheatPayload {
   keys: { yellow: number; blue: number; red: number };
   tools: { monsterBook: boolean; teleporter: boolean };
   poisonLevel: 0 | 1 | 2 | 3;
+  weakenLevel?: 0 | 1 | 2 | 3;
   extraStatuses: string[];
   targetFloor: number;
   flags?: Record<string, boolean>;
@@ -175,6 +183,7 @@ interface TowerStore {
   teleportFloor: (floorNumber: number) => void;
   buyShopStat: (stat: 'hp' | 'atk' | 'def') => void;
   buyShopCurePoison: () => void;
+  buyShopCureWeaken: () => void;
   startQuickTest: (floorNumber: number, heroStats: HeroStats) => void;
 
   // Save / Load actions
@@ -431,17 +440,25 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
         if (resolved.kind === 'monster') {
           const monster = resolved.monster;
-          const heroDmg = Math.max(0, runtime.hero.atk - monster.def);
+          const thresholds = getCombatThresholds(project.config);
+          const effHero = getEffectiveHeroCombatStats(runtime.hero);
+          const heroDmg = computeHeroBaseDamage(
+            effHero.atk,
+            monster.def,
+            monster.traits,
+            thresholds.atkThreshold,
+          );
 
           if (heroDmg === 0) {
             const now = Date.now();
+            const minNeededAtk = Math.max(1, monster.def - thresholds.atkThreshold);
             set({
               runtime: {
                 ...runtime,
                 hero: { ...runtime.hero, facing },
                 lastMessage: {
                   id: now,
-                  text: `無法破防【${monster.name}】！（需要攻擊 > ${monster.def}）`,
+                  text: `無法破防【${monster.name}】！（需有效攻擊 ≥ ${minNeededAtk}）`,
                   tone: 'warning',
                 },
               },
@@ -460,7 +477,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
             return;
           }
 
-          const session = startBattleSession(runtime, { x: nx, y: ny }, facing, monster);
+          const session = startBattleSession(runtime, { x: nx, y: ny }, facing, monster, project);
           set({
             runtime: {
               ...runtime,
@@ -495,9 +512,9 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   stepBattle: () => {
-    const { activeBattle } = get();
+    const { activeBattle, project } = get();
     if (!activeBattle || activeBattle.outcome !== 'ongoing') return;
-    set({ activeBattle: advanceBattleStep(activeBattle) });
+    set({ activeBattle: advanceBattleStep(activeBattle, project) });
   },
 
   retreatBattle: () => {
@@ -621,6 +638,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         },
         statuses: {
           poisonLevel: payload.poisonLevel,
+          weakenLevel: payload.weakenLevel ?? 0,
           extra: [...payload.extraStatuses],
         },
       },
@@ -700,6 +718,12 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   buyShopCurePoison: () => {
     const { runtime, project } = get();
     const next = purchaseShopCurePoison(runtime, project);
+    set({ runtime: next });
+  },
+
+  buyShopCureWeaken: () => {
+    const { runtime, project } = get();
+    const next = purchaseShopCureWeaken(runtime, project);
     set({ runtime: next });
   },
 
@@ -795,7 +819,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!slot) return;
     const clonedRuntime: GameRuntimeState = JSON.parse(JSON.stringify(slot.runtime));
     const legacy = clonedRuntime.hero.statuses as
-      | { poisonLevel?: number; poisoned?: boolean; extra?: string[] }
+      | { poisonLevel?: number; weakenLevel?: number; poisoned?: boolean; extra?: string[] }
       | undefined;
     const level =
       typeof legacy?.poisonLevel === 'number'
@@ -803,8 +827,13 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         : legacy?.poisoned
           ? 1
           : 0;
+    const weakenLvl =
+      typeof legacy?.weakenLevel === 'number'
+        ? Math.min(3, Math.max(0, Math.round(legacy.weakenLevel)))
+        : 0;
     clonedRuntime.hero.statuses = {
       poisonLevel: level as 0 | 1 | 2 | 3,
+      weakenLevel: weakenLvl as 0 | 1 | 2 | 3,
       extra: Array.isArray(legacy?.extra) ? legacy.extra : [],
     };
     if (!clonedRuntime.hero.tools) {
