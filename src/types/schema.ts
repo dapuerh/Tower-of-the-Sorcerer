@@ -300,6 +300,10 @@ export interface BattleSession {
   heroCritDamage: number;
   heroPoisonLevel: PoisonLevel;
   heroWeakenLevel: WeakenLevel;
+  /** 本場戰鬥是否已觸發過中毒（每場最多觸發一次，不連續升階） */
+  poisonTriggeredInBattle: boolean;
+  /** 本場戰鬥是否已觸發過衰弱（每場最多觸發一次，不連續升階） */
+  weakenTriggeredInBattle: boolean;
   atkThreshold: number;
   defThreshold: number;
   nextAttacker: 'hero' | 'monster';

@@ -94,7 +94,7 @@ export function MonsterBookPanel() {
                           )}
                           {monster.traits.includes('poison') && (
                             <span
-                              title="每次攻擊：6%→1級(-5/步) / 12%→2級(-10/步) / 18%→3級(-20/步)"
+                              title="每次攻擊：6%→1級(-5/步) / 12%→2級(-10/步) / 18%→3級(-20/步)（每場最多1次）"
                               className="inline-flex items-center gap-0.5 rounded bg-[#39c76d]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#6ef09a]"
                             >
                               <Biohazard className="h-2.5 w-2.5" />
@@ -103,7 +103,7 @@ export function MonsterBookPanel() {
                           )}
                           {monster.traits.includes('weaken') && (
                             <span
-                              title="每次攻擊：6%→1級(×0.8) / 12%→2級(×0.65) / 18%→3級(×0.5)"
+                              title="每次攻擊：6%→1級(×0.8) / 12%→2級(×0.65) / 18%→3級(×0.5)（每場最多1次）"
                               className="inline-flex items-center gap-0.5 rounded bg-[#a855f7]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#d8b4fe]"
                             >
                               <ShieldOff className="h-2.5 w-2.5" />

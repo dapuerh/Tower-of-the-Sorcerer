@@ -281,7 +281,7 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
                       </label>
 
                       <label
-                        title="怪物每擊 6%→1級 / 12%→2級 / 18%→3級"
+                        title="怪物每擊 6%→1級 / 12%→2級 / 18%→3級（每場戰鬥最多觸發 1 次）"
                         className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
                       >
                         <input
@@ -295,7 +295,7 @@ export function MonsterTable({ simAtk, simDef, simHp }: MonsterTableProps) {
                       </label>
 
                       <label
-                        title="怪物每擊 6%→1級(×0.8) / 12%→2級(×0.65) / 18%→3級(×0.5)"
+                        title="怪物每擊 6%→1級(×0.8) / 12%→2級(×0.65) / 18%→3級(×0.5)（每場戰鬥最多觸發 1 次）"
                         className="flex cursor-pointer items-center gap-1 rounded border border-[#2c3446] bg-[#131722] px-2 py-1 text-[11px] hover:border-[#4b5873]"
                       >
                         <input

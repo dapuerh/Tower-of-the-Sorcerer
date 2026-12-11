@@ -797,7 +797,7 @@ export function attemptMove(
     const bossBranch = resolveBossVictoryBranch(monster, runtime, project);
     const isVictory = bossBranch.isVictory;
 
-    // 3-stage poison trigger / escalation check (per monster hit)
+    // 3-stage poison trigger / escalation check (per monster hit, at most once per battle)
     let nextPoisonLevel: 0 | 1 | 2 | 3 = prevPoisonLevel;
     let poisonTriggered = false;
     if (!isVictory && monster.traits.includes('poison')) {
@@ -807,6 +807,7 @@ export function attemptMove(
         if (rng() < stageCfg.triggerChance) {
           nextPoisonLevel = targetStageLevel;
           poisonTriggered = true;
+          break;
         }
       }
     }

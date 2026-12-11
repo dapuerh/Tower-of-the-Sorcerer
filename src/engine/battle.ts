@@ -86,6 +86,8 @@ export function startBattleSession(
     heroCritDamage: heroCrit.critDamage,
     heroPoisonLevel,
     heroWeakenLevel,
+    poisonTriggeredInBattle: false,
+    weakenTriggeredInBattle: false,
     atkThreshold: thresholds.atkThreshold,
     defThreshold: thresholds.defThreshold,
     nextAttacker: monsterFirst ? 'monster' : 'hero',
@@ -153,31 +155,45 @@ export function advanceBattleStep(
   }
 
   let nextPoisonLevel: PoisonLevel = battle.heroPoisonLevel;
+  let nextPoisonTriggeredInBattle = battle.poisonTriggeredInBattle;
   let triggeredPoisonLevel: PoisonLevel | undefined;
 
-  // 中毒：怪物每次攻擊勇者時 6%→1級 / 12%→2級 / 18%→3級
-  if (nextHeroHp > 0 && battle.monsterTraits.includes('poison') && nextPoisonLevel < 3) {
+  // 中毒：怪物每次攻擊勇者時 6%→1級 / 12%→2級 / 18%→3級（每場戰鬥最多只觸發一次，不會連續升階）
+  if (
+    nextHeroHp > 0 &&
+    !nextPoisonTriggeredInBattle &&
+    battle.monsterTraits.includes('poison') &&
+    nextPoisonLevel < 3
+  ) {
     const targetStage = (nextPoisonLevel + 1) as 1 | 2 | 3;
     const triggerChance = project
       ? getPoisonStage(project, targetStage).triggerChance
       : [0.06, 0.12, 0.18][targetStage - 1];
     if (rng() < triggerChance) {
       nextPoisonLevel = targetStage;
+      nextPoisonTriggeredInBattle = true;
       triggeredPoisonLevel = targetStage;
     }
   }
 
   let nextWeakenLevel: WeakenLevel = battle.heroWeakenLevel;
+  let nextWeakenTriggeredInBattle = battle.weakenTriggeredInBattle;
   let triggeredWeakenLevel: WeakenLevel | undefined;
   let nextHeroAtk = battle.heroAtk;
   let nextHeroDef = battle.heroDef;
   let nextMonsterDef = battle.monsterDef;
 
-  // 衰弱：怪物每次攻擊勇者時 6%→1級(*0.8) / 12%→2級(*0.65) / 18%→3級(*0.5)
-  if (nextHeroHp > 0 && battle.monsterTraits.includes('weaken') && nextWeakenLevel < 3) {
+  // 衰弱：怪物每次攻擊勇者時 6%→1級(*0.8) / 12%→2級(*0.65) / 18%→3級(*0.5)（每場戰鬥最多只觸發一次，不會連續升階）
+  if (
+    nextHeroHp > 0 &&
+    !nextWeakenTriggeredInBattle &&
+    battle.monsterTraits.includes('weaken') &&
+    nextWeakenLevel < 3
+  ) {
     const triggerChance = WEAKEN_TRIGGER_CHANCES[nextWeakenLevel as 0 | 1 | 2];
     if (rng() < triggerChance) {
       nextWeakenLevel = (nextWeakenLevel + 1) as WeakenLevel;
+      nextWeakenTriggeredInBattle = true;
       triggeredWeakenLevel = nextWeakenLevel;
       const eff = applyWeakenToStats(battle.heroBaseAtk, battle.heroBaseDef, nextWeakenLevel);
       nextHeroAtk = eff.atk;
@@ -197,6 +213,8 @@ export function advanceBattleStep(
     monsterDef: nextMonsterDef,
     heroPoisonLevel: nextPoisonLevel,
     heroWeakenLevel: nextWeakenLevel,
+    poisonTriggeredInBattle: nextPoisonTriggeredInBattle,
+    weakenTriggeredInBattle: nextWeakenTriggeredInBattle,
     nextAttacker: 'hero',
     turnCount: battle.turnCount + 1,
     lastAction: {

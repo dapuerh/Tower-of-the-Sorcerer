@@ -224,7 +224,7 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
           <div className="border-t border-[#2c3445] pt-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-[#6ef09a]">
-                三階段中毒規則（怪物每次攻擊判定 · HP ≤ 0 直接 Game Over）
+                三階段中毒規則（每擊判定 · 每場戰鬥最多觸發 1 次 · HP ≤ 0 直接 Game Over）
               </span>
             </div>
             <div className="flex flex-col gap-2">
