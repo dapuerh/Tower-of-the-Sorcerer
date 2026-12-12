@@ -1,3 +1,4 @@
+import { formatFloorLabel } from '../../engine/floorLabel';
 import { useEffect, useState } from 'react';
 import {
   Biohazard,
@@ -295,13 +296,13 @@ export function PlayView() {
         <Trophy className="h-5 w-5" />
         {runtime.endingType === 'true_end'
           ? '恭喜達成 True End — 擊敗深淵真.BOSS！'
-          : '恭喜達成 Normal End — 擊敗 51F 終焉魔王！'}
+          : '恭喜達成 Normal End — 擊敗最頂層終焉魔王！'}
       </div>
       {endingRankCardNode}
       <p className="text-xs leading-relaxed text-[#d6cebc]">
         {runtime.endingType === 'true_end'
-          ? '你救出了 25F 的神秘賢者、突破 51F 魔王殿，並深入 -1F 隱藏地牢徹底討伐【真.BOSS·虛空主宰】！'
-          : '你成功討伐了 51F 的終焉魔王！提示：若先在 25F 救出神秘賢者，擊敗 51F 魔王後將在 0F 地面層浮現通往 -1F 隱藏地牢的下樓梯，挑戰 True End！'}
+          ? '你救出了 25F 的神秘賢者、突破最頂層魔王殿，並深入最底層隱藏地牢徹底討伐【真.BOSS·虛空主宰】！'
+          : '你成功討伐了最頂層的終焉魔王！提示：若先在 25F 救出神秘賢者，擊敗最頂層魔王後將在 0F 地面層浮現通往最底層隱藏地牢的下樓梯，挑戰 True End！'}
       </p>
       <p className="text-xs text-[#b8c0cf]">
         最終剩餘生命 <span className="font-mono-num font-bold text-[#f58484]">{runtime.hero.hp}</span>
@@ -405,11 +406,11 @@ export function PlayView() {
         return;
       }
       if (runtime.currentFloor < 0) {
-        showWarningMessage('已進入隱藏層（-1/F），無法使用傳送功能！');
+        showWarningMessage('已進入最底層，無法使用傳送功能！');
         return;
       }
       if (runtime.currentFloor >= 51) {
-        showWarningMessage('51/F 不允許使用傳送功能！');
+        showWarningMessage('最頂層不允許使用傳送功能！');
         return;
       }
       setTeleporterOpen(true);
@@ -426,7 +427,7 @@ export function PlayView() {
             <span className="hidden shrink-0 text-[11px] text-[#98a1b2] sm:inline">當前樓層</span>
             <div id="hud-floor-label" className="flex min-w-0 items-baseline gap-1">
               <span className="font-mono-num shrink-0 text-base font-bold text-[#f2ca74]">
-                {runtime.currentFloor}/F
+                {formatFloorLabel(runtime.currentFloor)}
               </span>
             </div>
             <SpritePreview spriteKey="hero_down" size={22} alt="勇者" />

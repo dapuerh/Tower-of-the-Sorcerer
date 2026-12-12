@@ -1,3 +1,4 @@
+import { formatFloorLabel } from './floorLabel';
 import type {
   CellId,
   Direction,
@@ -209,10 +210,10 @@ export function createInitialRuntime(
     openedGates: [],
     isTestSession: Boolean(overrides?.isTestSession),
     lastMessage: overrides?.isTestSession
-      ? nextMsg(`已進入 ${targetFloor}/F 快速測試模式`, 'info')
+      ? nextMsg(`已進入 ${formatFloorLabel(targetFloor)} 快速測試模式`, 'info')
       : runSeed
-        ? nextMsg(`已生成【${diffLabel}難度】隨機魔塔（${runSeed}），正位於 ${targetFloor}/F。`, 'info')
-        : nextMsg(`踏入 ${targetFloor}/F，尋找通往塔頂的道路。`, 'info'),
+        ? nextMsg(`已生成【${diffLabel}難度】隨機魔塔（${runSeed}），正位於 ${formatFloorLabel(targetFloor)}。`, 'info')
+        : nextMsg(`踏入 ${formatFloorLabel(targetFloor)}，尋找通往塔頂的道路。`, 'info'),
     defeatedCount: 0,
   };
 }
@@ -225,7 +226,7 @@ export interface BossOutcomeResolution {
 }
 
 /**
- * 統一判定擊敗 51F 魔王（Normal End 或解鎖 -1F 隱藏地牢）與 -1F 真.BOSS（True End）的結局分支。
+ * 統一判定擊敗最頂層魔王（Normal End 或解鎖最底層隱藏地牢）與最底層真.BOSS（True End）的結局分支。
  */
 export function resolveBossVictoryBranch(
   monster: MonsterDef,
@@ -260,7 +261,7 @@ export function resolveBossVictoryBranch(
         isVictory: true,
         endingType: 'normal_end',
         flags: nextFlags,
-        customMessage: `成功擊敗 51F【${monster.name}】！達成 Normal End（普通結局）！（提示：若救出 25F 神秘賢者將開啟隱藏地牢）`,
+        customMessage: `成功擊敗最頂層【${monster.name}】！達成 Normal End（普通結局）！（提示：若救出 25F 神秘賢者將開啟隱藏地牢）`,
       };
     }
 
@@ -268,7 +269,7 @@ export function resolveBossVictoryBranch(
       isVictory: false,
       endingType: undefined,
       flags: nextFlags,
-      customMessage: `擊敗 51F【${monster.name}】！因已救出 25F 賢者，0F 地面層東側通往隱藏地牢（-1F）的【隱藏下樓梯】已顯現！`,
+      customMessage: `擊敗最頂層【${monster.name}】！因已救出 25F 賢者，0F 地面層東側通往最底層隱藏地牢的【隱藏下樓梯】已顯現！`,
     };
   }
 
@@ -611,8 +612,8 @@ export function attemptMove(
           },
           lastMessage: nextMsg(
             isHiddenNoExitTarget
-              ? `已進入 ${targetFloorDef.floorNumber}/F（隱藏層），無法再返回地面層或使用傳送功能！`
-              : `抵達 ${targetFloorDef.floorNumber}/F`,
+              ? `已進入 ${formatFloorLabel(targetFloorDef.floorNumber)}（隱藏層），無法再返回地面層或使用傳送功能！`
+              : `抵達 ${formatFloorLabel(targetFloorDef.floorNumber)}`,
             isHiddenNoExitTarget ? 'warning' : 'info',
           ),
         },
@@ -908,13 +909,13 @@ export function teleportToFloor(
   if (runtime.currentFloor < 0) {
     return {
       ...runtime,
-      lastMessage: nextMsg('已進入隱藏層（-1/F），無法使用傳送功能！', 'warning'),
+      lastMessage: nextMsg('已進入最底層，無法使用傳送功能！', 'warning'),
     };
   }
   if (runtime.currentFloor >= 51) {
     return {
       ...runtime,
-      lastMessage: nextMsg('51/F 不允許使用傳送功能！', 'warning'),
+      lastMessage: nextMsg('最頂層不允許使用傳送功能！', 'warning'),
     };
   }
   if (targetFloorNumber < 0 || targetFloorNumber > 50) {
@@ -954,7 +955,7 @@ export function teleportToFloor(
       ...runtime.hero,
       pos: { ...landingPos },
     },
-    lastMessage: nextMsg(`透過樓層傳送器抵達 ${floorDef.floorNumber}/F`, 'info'),
+    lastMessage: nextMsg(`透過樓層傳送器抵達 ${formatFloorLabel(floorDef.floorNumber)}`, 'info'),
   };
 }
 

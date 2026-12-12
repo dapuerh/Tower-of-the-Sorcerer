@@ -1,3 +1,4 @@
+import { formatFloorLabel } from '../../engine/floorLabel';
 import { useState } from 'react';
 import { Play, X } from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
@@ -53,7 +54,7 @@ export function QuickTestModal({ onClose }: QuickTestModalProps) {
         <div className="flex items-center justify-between border-b border-[#343d50] pb-3">
           <div>
             <h3 className="text-base font-bold text-[#f2ca74]">
-              一鍵測試當前樓層（{editingFloorNumber}F · {floorDef?.name}）
+              一鍵測試當前樓層（{formatFloorLabel(editingFloorNumber, 'F')} · {floorDef?.name}）
             </h3>
             <p className="mt-0.5 text-xs text-[#98a1b2]">
               自訂臨時主角屬性，直接跳轉遊玩窗口驗證本層難度與路線

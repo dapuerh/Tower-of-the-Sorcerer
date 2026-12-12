@@ -26,7 +26,7 @@ const CELL_TOKEN_MAP: Record<string, CellId> = {
   p: 'item:potion_small',
   '@': 'item:tool_book',
   '&': 'item:tool_teleporter',
-  // 51F & -1F Bosses & Mini-Bosses
+  // 最頂層 & 最底層 Bosses & Mini-Bosses
   m: 'monster:mini_boss_fire',
   n: 'monster:mini_boss_ice',
   X: 'monster:demon_lord',
@@ -120,10 +120,10 @@ function createEmptyPlaceholderGrid(size = 15): CellId[][] {
 
 /**
  * 內建 53 層完整魔塔（15×15）：
- * - -1F：隱藏地牢層（固定，僅 1 隻 [真.BOSS]，擊敗觸發 True End；需救出 25F NPC 且擊敗 51F BOSS 開啟 0F 鐵門閘）
- * -  0F：地面起點層（固定，無怪物，含圖鑑/傳送與通往 -1F 的條件鐵門閘）
+ * - 最底層：隱藏地牢層（固定，僅 1 隻 [真.BOSS]，擊敗觸發 True End；需救出 25F NPC 且擊敗最頂層 BOSS 開啟 0F 鐵門閘）
+ * -  0F：地面起點層（固定，無怪物，含圖鑑/傳送與通往最底層的條件鐵門閘）
  * - 1F~50F：正常樓層（其中 25F 為固定賢者牢獄層，右側直線通道＋左側小房間關著 NPC，無怪無道具；其餘 49 層隨機生成）
- * - 51F：魔王固定層（樓梯在正下方，2 隻小BOSS 駐守，全擊敗自動開啟鐵門閘挑戰 51F BOSS；未救 25F NPC 則 Normal End）
+ * - 最頂層：魔王固定層（樓梯在正下方，2 隻小BOSS 駐守，全擊敗自動開啟鐵門閘挑戰最頂層 BOSS；未救 25F NPC 則 Normal End）
  */
 export function createDefaultTowerProject(): TowerProjectData {
   const fixedDungeonMinus1: FloorDef = {
@@ -210,7 +210,7 @@ export function createDefaultTowerProject(): TowerProjectData {
     ]),
   };
 
-  // 51F 魔王固定層：使用石牆 2，下樓梯固定在正下方 (7,13)，只有 2 隻小BOSS 駐守，全數擊敗後自動開啟鐵門閘挑戰 51F BOSS
+  // 最頂層魔王固定層：使用石牆 2，下樓梯固定在正下方 (7,13)，只有 2 隻小BOSS 駐守，全數擊敗後自動開啟鐵門閘挑戰最頂層 BOSS
   const fixedFloor51: FloorDef = {
     floorNumber: 51,
     name: '終焉王座 · 魔王層',
@@ -257,7 +257,7 @@ export function createDefaultTowerProject(): TowerProjectData {
     meta: {
       title: '終焉魔塔（15×15 · 53 層完整版）',
       description:
-        '共 53 層（-1F 隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、51F 固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。',
+        '共 53 層（最底層隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、最頂層固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。',
       updatedAt: new Date().toISOString(),
     },
     config: {
@@ -316,7 +316,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         id: 'iron_boss51',
         name: '魔王殿鐵門閘',
         spriteKey: 'gate_iron',
-        description: '需先打敗 51F 駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開',
+        description: '需先打敗最頂層駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開',
         condition: {
           kind: 'defeat_monsters',
           monsterIds: ['mini_boss_fire', 'mini_boss_ice'],
@@ -327,7 +327,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         id: 'iron_dungeon_entry',
         name: '隱藏地牢鐵門閘',
         spriteKey: 'gate_iron',
-        description: '需救出 25F 的神秘賢者並打倒 51F 終焉魔王後才會自動打開',
+        description: '需救出 25F 的神秘賢者並打倒最頂層終焉魔王後才會自動打開',
         condition: {
           kind: 'all',
           conditions: [
@@ -343,7 +343,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         name: '神秘賢者',
         spriteKey: 'npc_prisoner',
         dialogue:
-          '感謝你救出我！記住：打倒 51F 的【終焉魔王】後，0F 地面層東側通往隱藏地牢（-1F）的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！',
+          '感謝你救出我！記住：打倒最頂層的【終焉魔王】後，0F 地面層東側通往最底層隱藏地牢的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！',
         flagToSet: 'saved_npc_25',
         disappearAfterTalk: true,
       },
@@ -352,7 +352,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         name: '傑克',
         spriteKey: 'npc_jack',
         dialogue:
-          '傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒 51F 黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（-1F）的隱藏樓梯喔！」',
+          '傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒最頂層黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（最底層）的隱藏樓梯喔！」',
         flagToSet: 'met_npc_jack',
         disappearAfterTalk: false,
       },
@@ -1267,7 +1267,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         traits: ['first_strike', 'ferocious'],
       },
 
-      // === 51F Mini-Boss Guardians [2 種] ===
+      // === 最頂層 Mini-Boss Guardians [2 種] ===
       mini_boss_fire: {
         id: 'mini_boss_fire',
         name: '熾焰魔將（小BOSS）',
@@ -1292,7 +1292,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         spriteKey: 'monster_mini_boss_ice',
         traits: ['magic_attack', 'frenzied'],
       },
-      // === 51F Main Boss (Normal End / Unlocks -1F if 25F NPC rescued) ===
+      // === 最頂層 Main Boss (Normal End / Unlocks 最底層 if 25F NPC rescued) ===
       demon_lord: {
         id: 'demon_lord',
         name: '終焉魔王',
@@ -1306,7 +1306,7 @@ export function createDefaultTowerProject(): TowerProjectData {
         traits: ['first_strike', 'ferocious'],
         isBoss: true,
       },
-      // === -1F Hidden Dungeon True Boss (True End) ===
+      // === 最底層 Hidden Dungeon True Boss (True End) ===
       true_boss: {
         id: 'true_boss',
         name: '真.BOSS·虛空主宰',
@@ -1324,7 +1324,7 @@ export function createDefaultTowerProject(): TowerProjectData {
     floors: allFloorDefs,
   };
 
-  // Generate deterministic 15x15 base templates for 1F..24F & 26F..50F (keeping -1F, 0F, 25F, 51F fixed!)
+  // Generate deterministic 15x15 base templates for 1F..24F & 26F..50F (keeping 最底層, 0F, 25F, 最頂層 fixed!)
   const generated = generateRandomTower(baseProject, 20261209);
   baseProject.floors = baseProject.floors.map((floor) => {
     if (floor.fixed) return floor;

@@ -1,3 +1,4 @@
+import { formatFloorLabel } from '../../engine/floorLabel';
 import { Compass, Lock, MapPin, X } from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
 
@@ -28,7 +29,7 @@ export function TeleporterModal() {
             <div>
               <h3 className="text-base font-bold text-[#f2ca74]">樓層傳送器</h3>
               <p className="text-xs text-[#98a1b2]">
-                僅可於 0/F ～ 50/F 之間傳送（51/F 與隱藏層不允許傳送）
+                僅可於 0/F ～ 50/F 之間傳送（最頂層與最底層不允許傳送）
               </p>
             </div>
           </div>
@@ -45,8 +46,8 @@ export function TeleporterModal() {
         {!canUseTeleporterHere && (
           <div className="mt-3 rounded border border-[#a64242]/70 bg-[#361519] px-3 py-2 text-xs font-semibold text-[#ff9494]">
             {currentFloor < 0
-              ? '已進入隱藏層（-1/F），無法使用傳送功能！'
-              : '51/F 不允許使用傳送功能！'}
+              ? '已進入最底層，無法使用傳送功能！'
+              : '最頂層不允許使用傳送功能！'}
           </div>
         )}
 
@@ -76,7 +77,7 @@ export function TeleporterModal() {
                   ) : (
                     <Lock className="h-4 w-4 text-[#5c6578]" />
                   )}
-                  <span className="font-mono-num text-sm font-bold">{floor.floorNumber}/F</span>
+                  <span className="font-mono-num text-sm font-bold">{formatFloorLabel(floor.floorNumber)}</span>
                 </div>
 
                 <span className="text-xs font-semibold">

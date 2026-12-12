@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight, CloudUpload, Layers, Play, Plus, Settings2, Trash2 } from 'lucide-react';
+import { formatFloorLabel, isFloorLockedByRandomMode } from '../../engine/floorLabel';
+import { ChevronLeft, ChevronRight, CloudUpload, Layers, Lock, Play, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
 
 interface FloorBarProps {
@@ -12,7 +13,9 @@ export function FloorBar({
   onOpenProjectConfig,
   onOpenGithubUpload,
 }: FloorBarProps) {
-  const floors = useTowerStore((s) => s.project.floors);
+  const project = useTowerStore((s) => s.project);
+  const floors = project.floors;
+  const randomMode = Boolean(project.config.randomMode);
   const editingFloorNumber = useTowerStore((s) => s.editingFloorNumber);
   const setEditingFloorNumber = useTowerStore((s) => s.setEditingFloorNumber);
   const addFloor = useTowerStore((s) => s.addFloor);
@@ -24,6 +27,7 @@ export function FloorBar({
     floors.findIndex((f) => f.floorNumber === editingFloorNumber),
   );
   const currentFloor = floors[currentIdx] ?? floors[0];
+  const currentLocked = currentFloor ? isFloorLockedByRandomMode(project, currentFloor.floorNumber) : false;
 
   const goPrev = () => {
     if (currentIdx > 0) setEditingFloorNumber(floors[currentIdx - 1].floorNumber);
@@ -61,7 +65,8 @@ export function FloorBar({
             >
               {floors.map((floor) => (
                 <option key={floor.floorNumber} value={floor.floorNumber}>
-                  {floor.floorNumber}F · {floor.name}
+                  {formatFloorLabel(floor.floorNumber, 'F')} · {floor.name}
+                  {isFloorLockedByRandomMode(project, floor.floorNumber) ? '（🔒 鎖定）' : ''}
                 </option>
               ))}
             </select>
@@ -80,9 +85,10 @@ export function FloorBar({
           <button
             id="editor-btn-add-floor"
             type="button"
+            disabled={randomMode}
             onClick={() => addFloor()}
-            className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-[#7fe3ab]"
-            title="新增樓層"
+            className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-[#7fe3ab] disabled:cursor-not-allowed disabled:opacity-40"
+            title={randomMode ? '隨機生成模式下樓層結構固定，無法新增樓層' : '新增樓層'}
           >
             <Plus className="h-3.5 w-3.5" />
             新增樓層
@@ -91,10 +97,10 @@ export function FloorBar({
           <button
             id="editor-btn-delete-floor"
             type="button"
-            disabled={floors.length <= 1}
+            disabled={floors.length <= 1 || randomMode}
             onClick={() => currentFloor && deleteFloor(currentFloor.floorNumber)}
             className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-[#f58484] disabled:cursor-not-allowed disabled:opacity-40"
-            title="刪除當前樓層"
+            title={randomMode ? '隨機生成模式下樓層結構固定，無法刪除樓層' : '刪除當前樓層'}
           >
             <Trash2 className="h-3.5 w-3.5" />
             刪除
@@ -110,8 +116,9 @@ export function FloorBar({
                 id="editor-floor-name-input"
                 type="text"
                 value={currentFloor.name}
+                disabled={currentLocked}
                 onChange={(e) => renameFloor(currentFloor.floorNumber, e.target.value)}
-                className="rpg-inset w-36 rounded-md px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                className="rpg-inset w-36 rounded-md px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b] disabled:cursor-not-allowed disabled:opacity-50"
               />
             </label>
           )}
@@ -148,19 +155,21 @@ export function FloorBar({
         </div>
       </div>
 
-      {/* Quick Numbered Floor Strip (-1F .. 51F) */}
+      {/* Quick Numbered Floor Strip (最底層 .. 最頂層) */}
       <div className="flex items-center gap-1 overflow-x-auto pb-1">
         {floors.map((floor) => {
           const active = floor.floorNumber === currentFloor?.floorNumber;
           const isSpecial = Boolean(floor.fixed || floor.hidden);
+          const locked = isFloorLockedByRandomMode(project, floor.floorNumber);
           return (
             <button
               key={floor.floorNumber}
               id={`editor-floor-tab-${floor.floorNumber}`}
               type="button"
               onClick={() => setEditingFloorNumber(floor.floorNumber)}
-              title={`${floor.floorNumber}F · ${floor.name}${floor.fixed ? '（固定層）' : ''}`}
-              className={`font-mono-num shrink-0 rounded px-2 py-1 text-[11px] font-bold transition-colors ${
+              title={`${formatFloorLabel(floor.floorNumber, 'F')} · ${floor.name}${floor.fixed ? '（固定層）' : ''}${locked ? '（隨機生成模式鎖定中）' : ''}`}
+              data-locked={locked ? 'true' : 'false'}
+              className={`font-mono-num flex shrink-0 items-center gap-0.5 rounded px-2 py-1 text-[11px] font-bold transition-colors ${locked && !active ? 'opacity-55' : ''} ${
                 active
                   ? 'bg-[#b88a34] text-[#12100b]'
                   : floor.hidden
@@ -170,7 +179,8 @@ export function FloorBar({
                       : 'rpg-btn text-[#c8d0de]'
               }`}
             >
-              {floor.floorNumber}F
+              {locked && <Lock className="h-2.5 w-2.5" />}
+              {formatFloorLabel(floor.floorNumber, 'F')}
             </button>
           );
         })}

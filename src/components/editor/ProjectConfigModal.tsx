@@ -15,7 +15,7 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    updateConfig(() => draft);
+    updateConfig((prev) => ({ ...draft, randomMode: prev.randomMode }));
     onClose();
   };
 
@@ -273,26 +273,6 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
                 );
               })}
             </div>
-          </div>
-
-          {/* Random Tower Generation Mode */}
-          <div className="border-t border-[#2c3445] pt-3">
-            <div className="mb-2 text-xs font-semibold text-[#8fc2f7]">魔塔生成模式</div>
-            <label className="rpg-inset flex cursor-pointer items-start gap-2.5 rounded-md p-3 text-xs">
-              <input
-                id="config-random-mode"
-                type="checkbox"
-                checked={Boolean(draft.randomMode)}
-                onChange={(e) => setDraft((d) => ({ ...d, randomMode: e.target.checked }))}
-                className="mt-0.5 accent-[#d8a94b]"
-              />
-              <div>
-                <div className="font-semibold text-[#ebe4d3]">啟用隨機生成模式</div>
-                <div className="mt-0.5 text-[11px] text-[#8d96a8]">
-                  每次重新開始遊戲時，保留 0F 地面層（無怪物起點），並重新隨機生成 1F～20F 的地形、房間、道具與怪物配置。關閉則使用地圖編輯器的固定地圖。
-                </div>
-              </div>
-            </label>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-[#2c3445] pt-3">

@@ -1,3 +1,4 @@
+import { formatFloorLabel, isFloorLockedByRandomMode } from '../engine/floorLabel';
 import { create } from 'zustand';
 import { IS_STANDARD_EDITION } from '../config/edition';
 import { createDefaultTowerProject } from '../data/defaultTower';
@@ -54,7 +55,7 @@ import type {
   TowerProjectData,
 } from '../types/schema';
 
-const PROJECT_STORAGE_KEY = 'magic_tower_project_v16';
+const PROJECT_STORAGE_KEY = 'magic_tower_project_v17';
 const SAVES_STORAGE_KEY = IS_STANDARD_EDITION
   ? 'magic_tower_saves_standard_v1'
   : 'magic_tower_saves_v1';
@@ -417,7 +418,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         const facing: Direction =
           dy < 0 ? 'up' : dy > 0 ? 'down' : dx < 0 ? 'left' : 'right';
 
-        // 進入隱藏層（-1/F）前先彈出警告確認視窗
+        // 進入最底層前先彈出警告確認視窗
         if (resolved.kind === 'stairs_down') {
           const sortedFloors = [...project.floors].sort((a, b) => a.floorNumber - b.floorNumber);
           const currentIdx = sortedFloors.findIndex((f) => f.floorNumber === runtime.currentFloor);
@@ -644,7 +645,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       },
       lastMessage: {
         id: Date.now(),
-        text: `已套用開發者作弊參數（${nextFloorNumber}F · HP ${nextHp} / ATK ${payload.atk} / DEF ${payload.def}）！`,
+        text: `已套用開發者作弊參數（${formatFloorLabel(nextFloorNumber, 'F')} · HP ${nextHp} / ATK ${payload.atk} / DEF ${payload.def}）！`,
         tone: 'success',
       },
     };
@@ -909,6 +910,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   paintCell: (floorNumber, x, y, cellId) => {
     const { project, runtime } = get();
+    // 隨機生成模式：除 0/F、最頂層、最底層外，其他樓層一律鎖定不允許編輯
+    if (isFloorLockedByRandomMode(project, floorNumber)) return;
     const floorIdx = project.floors.findIndex((f) => f.floorNumber === floorNumber);
     if (floorIdx === -1) return;
 
@@ -967,6 +970,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   setStartPos: (floorNumber, pos) => {
     const { project } = get();
+    if (isFloorLockedByRandomMode(project, floorNumber)) return;
     const nextProject: TowerProjectData = {
       ...project,
       meta: { ...project.meta, updatedAt: new Date().toISOString() },
@@ -982,6 +986,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   setFloorStairPos: (floorNumber, which, pos) => {
     const { project } = get();
+    if (isFloorLockedByRandomMode(project, floorNumber)) return;
     const nextFloors = project.floors.map((f) =>
       f.floorNumber === floorNumber ? { ...f, [which]: { ...pos } } : f,
     );
@@ -996,6 +1001,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   addFloor: (name) => {
     const { project, runtime } = get();
+    // 隨機生成模式下樓層結構固定，不允許新增樓層
+    if (project.config.randomMode) return;
     const maxNum = project.floors.reduce((m, f) => Math.max(m, f.floorNumber), 0);
     const nextNum = maxNum + 1;
     const grid = createBlankGrid(project.config.gridWidth, project.config.gridHeight);
@@ -1034,6 +1041,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   deleteFloor: (floorNumber) => {
     const { project, runtime, editingFloorNumber } = get();
+    // 隨機生成模式下樓層結構固定，不允許刪除樓層
+    if (project.config.randomMode) return;
     if (project.floors.length <= 1) return;
 
     const nextFloors = project.floors.filter((f) => f.floorNumber !== floorNumber);
@@ -1069,6 +1078,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   renameFloor: (floorNumber, name) => {
     const { project } = get();
+    if (isFloorLockedByRandomMode(project, floorNumber)) return;
     const nextFloors = project.floors.map((f) =>
       f.floorNumber === floorNumber ? { ...f, name } : f,
     );

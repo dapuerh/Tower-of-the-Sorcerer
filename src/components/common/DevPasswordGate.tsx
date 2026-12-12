@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 
 /** SHA-256 digest of the Developer Edition access password */
 const DEV_PASSWORD_SHA256 =
@@ -132,16 +132,28 @@ export function DevPasswordGate({ onUnlock }: DevPasswordGateProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loginSuccess, setLoginSuccess] = useState(false);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (verifyDevPassword(password)) {
       markDevSessionUnlocked();
       setError(null);
-      onUnlock();
+      setPassword('');
+      setLoginSuccess(true);
     } else {
       setError('密碼錯誤，請確認大小寫後重新輸入。');
       setPassword('');
+    }
+  };
+
+  /** 進入並刷新頁面：登入狀態已寫入 sessionStorage，重新整理後直接進入開發者版本 */
+  const handleEnterAndRefresh = () => {
+    if (isDevSessionUnlocked()) {
+      window.location.reload();
+    } else {
+      // 瀏覽器封鎖 sessionStorage 時，重新整理會遺失登入狀態，改為直接進入
+      onUnlock();
     }
   };
 
@@ -224,6 +236,41 @@ export function DevPasswordGate({ onUnlock }: DevPasswordGateProps) {
           </a>
         </div>
       </div>
+
+      {loginSuccess && (
+        <div
+          id="dev-login-success-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dev-login-success-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
+        >
+          <div className="rpg-panel-brass w-full max-w-sm rounded-xl p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#44b878]/70 bg-[#163024] text-[#7fe3ab]">
+              <CheckCircle2 className="h-7 w-7" />
+            </div>
+            <h2
+              id="dev-login-success-title"
+              className="mt-3 text-lg font-bold tracking-wide text-[#7fe3ab]"
+            >
+              已成功登入
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#98a1b2]">
+              開發者密碼驗證成功，點擊下方按鈕重新整理頁面並進入開發者版本。
+            </p>
+            <button
+              id="btn-dev-enter-refresh"
+              type="button"
+              autoFocus
+              onClick={handleEnterAndRefresh}
+              className="rpg-btn-gold mt-4 flex w-full items-center justify-center gap-1.5 rounded-md py-2.5 text-sm font-bold tracking-wide"
+            >
+              <RefreshCw className="h-4 w-4" />
+              進入並刷新頁面
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

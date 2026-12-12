@@ -1,3 +1,4 @@
+import { formatFloorLabel } from '../../engine/floorLabel';
 import {
   BookOpen,
   Bot,
@@ -57,11 +58,11 @@ export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps
       return;
     }
     if (runtime.currentFloor < 0) {
-      showWarningMessage('已進入隱藏層（-1/F），無法使用傳送功能！');
+      showWarningMessage('已進入最底層，無法使用傳送功能！');
       return;
     }
     if (runtime.currentFloor >= 51) {
-      showWarningMessage('51/F 不允許使用傳送功能！');
+      showWarningMessage('最頂層不允許使用傳送功能！');
       return;
     }
     setTeleporterOpen(true);
@@ -75,7 +76,7 @@ export function HeroHud({ onRequestRestart, onRequestReturnTitle }: HeroHudProps
           <div className="text-[11px] tracking-wider text-[#98a1b2]">當前樓層</div>
           <div id="hud-floor-label" className="mt-0.5 flex items-baseline gap-1.5">
             <span className="font-mono-num text-lg font-bold text-[#f2ca74]">
-              {runtime.currentFloor}/F
+              {formatFloorLabel(runtime.currentFloor)}
             </span>
           </div>
         </div>

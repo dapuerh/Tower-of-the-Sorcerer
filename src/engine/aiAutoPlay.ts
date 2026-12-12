@@ -1,3 +1,4 @@
+import { formatFloorLabel } from './floorLabel';
 import {
   calculateCombat,
   computeLifeDrainAmount,
@@ -204,7 +205,7 @@ function computeMarginalValues(
     }
   }
 
-  // 若已近終盤，納入 51/F 魔王與 -1/F 真.BOSS
+  // 若已近終盤，納入最頂層魔王與最底層真.BOSS
   if (maxVisited >= 42) {
     const boss = project.config.bossMonsterId ? project.monsters[project.config.bossMonsterId] : undefined;
     const tb = project.config.trueBossMonsterId ? project.monsters[project.config.trueBossMonsterId] : undefined;
@@ -701,7 +702,7 @@ function shouldShopNow(runtime: GameRuntimeState, project: TowerProjectData): bo
 /**
  * 精準商店加點決策：
  * 1. 中毒／衰弱必先治療。
- * 2. 若已備戰 51/F 魔王或 -1/F 真.BOSS，直接模擬加血／加攻／加防對魔王戰剩餘血量的最大化！
+ * 2. 若已備戰最頂層魔王或最底層真.BOSS，直接模擬加血／加攻／加防對魔王戰剩餘血量的最大化！
  * 3. 一般推層期，依據動態邊際省血值（hpPerAtk vs hpPerDef vs 血量安全線）選擇最高效屬性！
  */
 function findBestShopAction(
@@ -727,7 +728,7 @@ function findBestShopAction(
 
   const maxVisited = Math.max(1, ...runtime.visitedFloors.filter((f) => f <= 50));
 
-  // 終盤精算：直接最大化對 51/F 魔王或 -1/F 真.BOSS 的戰後剩餘 HP
+  // 終盤精算：直接最大化對最頂層魔王或最底層真.BOSS 的戰後剩餘 HP
   if (maxVisited >= 46) {
     const targetBossId = runtime.flags?.defeated_boss_51
       ? project.config.trueBossMonsterId
@@ -914,7 +915,7 @@ function analyzeFloorObjectives(
           safeHpLoss: node.safeHpLoss,
           node,
           kind: 'shop',
-          reason: `${floorNum}/F · 進入商店強化面板`,
+          reason: `${formatFloorLabel(floorNum)} · 進入商店強化面板`,
         });
       }
       continue;
@@ -930,7 +931,7 @@ function analyzeFloorObjectives(
         safeHpLoss: node.safeHpLoss,
         node,
         kind: 'npc',
-        reason: `${floorNum}/F · 營救【${r.npc.name}】`,
+        reason: `${formatFloorLabel(floorNum)} · 營救【${r.npc.name}】`,
       });
       continue;
     }
@@ -950,7 +951,7 @@ function analyzeFloorObjectives(
           safeHpLoss: node.safeHpLoss,
           node,
           kind: 'free_item',
-          reason: `${floorNum}/F · 免戰拾取【${r.item.name}】`,
+          reason: `${formatFloorLabel(floorNum)} · 免戰拾取【${r.item.name}】`,
         });
       }
       continue;
@@ -965,7 +966,7 @@ function analyzeFloorObjectives(
         safeHpLoss: node.safeHpLoss,
         node,
         kind: 'zero_monster',
-        reason: `${floorNum}/F · 無傷擊破【${r.monster.name}】`,
+        reason: `${formatFloorLabel(floorNum)} · 無傷擊破【${r.monster.name}】`,
       });
     }
   }
@@ -1080,8 +1081,8 @@ function analyzeFloorObjectives(
       kind: cluster.hasShop && shouldShopNow(runtime, project) ? 'shop' : 'cluster',
       reason:
         immediateHpDelta > 20
-          ? `${floorNum}/F · 攻略【${targetName}】（淨補 +${Math.round(immediateHpDelta)} HP）`
-          : `${floorNum}/F · 攻略取得【${targetName}】`,
+          ? `${formatFloorLabel(floorNum)} · 攻略【${targetName}】（淨補 +${Math.round(immediateHpDelta)} HP）`
+          : `${formatFloorLabel(floorNum)} · 攻略取得【${targetName}】`,
     });
   }
 
@@ -1105,7 +1106,7 @@ function analyzeFloorObjectives(
         safeHpLoss: stairUpNode.safeHpLoss,
         node: stairUpNode,
         kind: 'stairs_up',
-        reason: `${floorNum}/F · 沿最省血路線前往 ${floorNum + 1}/F`,
+        reason: `${formatFloorLabel(floorNum)} · 沿最省血路線前往 ${formatFloorLabel(floorNum + 1)}`,
       });
     }
   }
@@ -1183,7 +1184,7 @@ function canWalkBetweenFloorsSafely(
  * 2. 連通房間（Cluster）收益：精算擊破守衛或開門後背後整間房的血瓶、寶石、裝備、商店總回報。
  * 3. 全已訪樓層跨層規劃：無論是否已拿傳送器，都能動態比較 1~50/F 所有已訪樓層，實現最精準滾雪球順序。
  * 4. 商店精算與中毒急救：中毒時第一時間解毒；商店依實際前線／魔王戰損精算最優加點。
- * 5. 終局全通：自動營救 25/F 賢者 → 擊破 51/F 雙小 BOSS 與魔王 → 返回 0/F 進入 -1/F 擊敗真.BOSS（True End）。
+ * 5. 終局全通：自動營救 25/F 賢者 → 擊破最頂層雙小 BOSS 與魔王 → 返回 0/F 進入最底層擊敗真.BOSS（True End）。
  */
 export function computeNextAiAction(
   runtime: GameRuntimeState,
@@ -1200,8 +1201,8 @@ export function computeNextAiAction(
       kind: 'done',
       reason:
         runtime.endingType === 'true_end'
-          ? 'AI 已達成真結局（擊敗 -1/F 真.BOSS）！'
-          : 'AI 已達成普通結局（擊敗 51/F 終焉魔王）！',
+          ? 'AI 已達成真結局（擊敗最底層真.BOSS）！'
+          : 'AI 已達成普通結局（擊敗最頂層終焉魔王）！',
     };
   }
   if (runtime.status === 'gameover') {
@@ -1213,7 +1214,7 @@ export function computeNextAiAction(
   }
 
   if (uiState.hasPendingHiddenConfirm) {
-    return { kind: 'confirm_hidden', reason: '確認進入 -1/F 決戰真.BOSS' };
+    return { kind: 'confirm_hidden', reason: '確認進入最底層決戰真.BOSS' };
   }
 
   const mv = computeMarginalValues(runtime, project);
@@ -1266,43 +1267,43 @@ export function computeNextAiAction(
   const cureCost = project.config.shop.antidoteCost ?? 30;
   if (poisonLevel > 0) {
     if (curAnalysis.antidoteNode && curAnalysis.antidoteNode.safeHpLoss < runtime.hero.hp * 0.6) {
-      return moveFromNode(runtime.hero.pos, curAnalysis.antidoteNode, `${fNum}/F · 急取解毒藥水`);
+      return moveFromNode(runtime.hero.pos, curAnalysis.antidoteNode, `${formatFloorLabel(fNum)} · 急取解毒藥水`);
     }
     if (runtime.hero.gold >= cureCost) {
       if (curAnalysis.shopNode && curAnalysis.shopNode.safeHpLoss < runtime.hero.hp * 0.6) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${fNum}/F · 前往金幣商店解毒`);
+        return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${formatFloorLabel(fNum)} · 前往金幣商店解毒`);
       }
       if (canTeleportHere) {
         const shopF = [...runtime.visitedFloors]
           .filter((vf) => vf >= 1 && vf <= 50 && vf !== fNum && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
           .sort((a, b) => b - a)[0];
         if (shopF !== undefined) {
-          return { kind: 'teleport', floorNumber: shopF, reason: `中毒急救：傳送至 ${shopF}/F 金幣商店解毒` };
+          return { kind: 'teleport', floorNumber: shopF, reason: `中毒急救：傳送至 ${formatFloorLabel(shopF)} 金幣商店解毒` };
         }
       }
     }
   }
   if (weakenLevel > 0 && runtime.hero.gold >= cureCost) {
     if (curAnalysis.shopNode && curAnalysis.shopNode.safeHpLoss < runtime.hero.hp * 0.6) {
-      return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${fNum}/F · 前往金幣商店解除衰弱`);
+      return moveFromNode(runtime.hero.pos, curAnalysis.shopNode, `${formatFloorLabel(fNum)} · 前往金幣商店解除衰弱`);
     }
     if (canTeleportHere) {
       const shopF = [...runtime.visitedFloors]
         .filter((vf) => vf >= 1 && vf <= 50 && vf !== fNum && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
         .sort((a, b) => b - a)[0];
       if (shopF !== undefined) {
-        return { kind: 'teleport', floorNumber: shopF, reason: `衰弱急救：傳送至 ${shopF}/F 金幣商店恢復` };
+        return { kind: 'teleport', floorNumber: shopF, reason: `衰弱急救：傳送至 ${formatFloorLabel(shopF)} 金幣商店恢復` };
       }
     }
   }
 
-  // ===== 規則 1：-1/F 隱藏層直接決戰真.BOSS =====
+  // ===== 規則 1：最底層隱藏層直接決戰真.BOSS =====
   if (fNum < 0) {
     if (curAnalysis.cheapestSafeMonster) {
       return moveFromNode(
         runtime.hero.pos,
         curAnalysis.cheapestSafeMonster.node,
-        `-1/F · 決戰【${curAnalysis.cheapestSafeMonster.monster.name}】`,
+        `最底層 · 決戰【${curAnalysis.cheapestSafeMonster.monster.name}】`,
       );
     }
     // 即使風險稍高，若理論上有機會擊敗仍全力一戰
@@ -1312,18 +1313,18 @@ export function computeNextAiAction(
       if (r.kind === 'monster') {
         const est = estimateCombat(runtime.hero, r.monster);
         if (est.canDefeat && est.baseLoss < runtime.hero.hp) {
-          return moveFromNode(runtime.hero.pos, node, `-1/F · 決戰【${r.monster.name}】`);
+          return moveFromNode(runtime.hero.pos, node, `最底層 · 決戰【${r.monster.name}】`);
         }
       }
     }
-    return { kind: 'done', reason: '-1/F 戰力不足以擊敗真.BOSS，AI 停止' };
+    return { kind: 'done', reason: '最底層戰力不足以擊敗真.BOSS，AI 停止' };
   }
 
-  // ===== 規則 2：51/F 魔王層攻略 =====
+  // ===== 規則 2：最頂層魔王層攻略 =====
   if (fNum >= 51) {
     if (runtime.flags?.defeated_boss_51) {
       if (curAnalysis.stairDownNode) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '51/F · 已擊敗魔王，下樓前往隱藏層');
+        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '最頂層 · 已擊敗魔王，下樓前往隱藏層');
       }
       const stepOff = findStepOffTile(grid, runtime.hero.pos, project);
       if (stepOff) {
@@ -1331,7 +1332,7 @@ export function computeNextAiAction(
           kind: 'move',
           dx: stepOff.x - runtime.hero.pos.x,
           dy: stepOff.y - runtime.hero.pos.y,
-          reason: '51/F · 調整站位準備下樓',
+          reason: '最頂層 · 調整站位準備下樓',
         };
       }
     }
@@ -1356,13 +1357,13 @@ export function computeNextAiAction(
       return moveFromNode(
         runtime.hero.pos,
         targets51[0].node,
-        `51/F · 挑戰【${targets51[0].monster.name}】`,
+        `最頂層 · 挑戰【${targets51[0].monster.name}】`,
       );
     }
 
     // 戰力尚不足 -> 退回 50/F 整備
     if (curAnalysis.stairDownNode) {
-      return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '51/F · 戰力尚不足，退回 50/F 補強');
+      return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '最頂層 · 戰力尚不足，退回 50/F 補強');
     }
     const stepOff = findStepOffTile(grid, runtime.hero.pos, project);
     if (stepOff) {
@@ -1370,12 +1371,12 @@ export function computeNextAiAction(
         kind: 'move',
         dx: stepOff.x - runtime.hero.pos.x,
         dy: stepOff.y - runtime.hero.pos.y,
-        reason: '51/F · 調整站位返回 50/F',
+        reason: '最頂層 · 調整站位返回 50/F',
       };
     }
   }
 
-  // ===== 規則 3：已擊敗 51/F 魔王且已救 25/F NPC -> 準備進 -1/F 隱藏層 =====
+  // ===== 規則 3：已擊敗最頂層魔王且已救 25/F NPC -> 準備進最底層隱藏層 =====
   if (runtime.flags?.saved_npc_25 && runtime.flags?.defeated_boss_51) {
     const trueBossId = project.config.trueBossMonsterId;
     const trueBoss = trueBossId ? project.monsters[trueBossId] : undefined;
@@ -1386,14 +1387,14 @@ export function computeNextAiAction(
 
     if (fNum === 0 && curAnalysis.stairDownNode) {
       if (readyForTrueBoss) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '0/F · 戰力就緒，前往 -1/F 決戰真.BOSS');
+        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '0/F · 戰力就緒，前往最底層決戰真.BOSS');
       }
       if (canTeleportHere && shouldShopNow(runtime, project)) {
         const shopF = [...runtime.visitedFloors]
           .filter((vf) => vf >= 1 && vf <= 50 && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
           .sort((a, b) => b - a)[0];
         if (shopF !== undefined) {
-          return { kind: 'teleport', floorNumber: shopF, reason: `決戰前傳送至 ${shopF}/F 商店強化` };
+          return { kind: 'teleport', floorNumber: shopF, reason: `決戰前傳送至 ${formatFloorLabel(shopF)} 商店強化` };
         }
       }
     } else if (fNum > 0 && readyForTrueBoss) {
@@ -1401,7 +1402,7 @@ export function computeNextAiAction(
         return { kind: 'teleport', floorNumber: 0, reason: '戰力已就緒，傳送返回 0/F 進入隱藏層' };
       }
       if (curAnalysis.stairDownNode) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, `${fNum}/F · 返回 0/F 進入隱藏層`);
+        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, `${formatFloorLabel(fNum)} · 返回 0/F 進入隱藏層`);
       }
     }
   }
@@ -1428,7 +1429,7 @@ export function computeNextAiAction(
           kind: 'move',
           dx: stepOff.x - runtime.hero.pos.x,
           dy: stepOff.y - runtime.hero.pos.y,
-          reason: `${fNum}/F · 調整站位前往 ${targetF}/F`,
+          reason: `${formatFloorLabel(fNum)} · 調整站位前往 ${formatFloorLabel(targetF)}`,
         };
       }
     }
@@ -1522,12 +1523,12 @@ export function computeNextAiAction(
       return {
         kind: 'teleport',
         floorNumber: globalBest.floor,
-        reason: `傳送至 ${globalBest.floor}/F：${globalBest.reason}`,
+        reason: `傳送至 ${formatFloorLabel(globalBest.floor)}：${globalBest.reason}`,
       };
     }
     // Walk via stairs without teleporter
     memory.travelTargetFloor = globalBest.floor;
-    memory.travelTargetReason = `前往 ${globalBest.floor}/F：${globalBest.reason}`;
+    memory.travelTargetReason = `前往 ${formatFloorLabel(globalBest.floor)}：${globalBest.reason}`;
     memory.travelTargetSig = sig;
     const wantUp = globalBest.floor > fNum;
     const stairNode = wantUp ? curAnalysis.stairUpNode : curAnalysis.stairDownNode;
@@ -1548,7 +1549,7 @@ export function computeNextAiAction(
     }
   }
 
-  // ===== 規則 8：50/F 整備完畢 -> 確認 25/F NPC 已救，準備進 51/F 決戰魔王 =====
+  // ===== 規則 8：50/F 整備完畢 -> 確認 25/F NPC 已救，準備進最頂層決戰魔王 =====
   if (fNum === 50 && curAnalysis.stairUpNode && !runtime.flags?.defeated_boss_51) {
     if (!runtime.flags?.saved_npc_25 && canTeleportHere && runtime.visitedFloors.includes(25)) {
       return { kind: 'teleport', floorNumber: 25, reason: '進魔王層前先傳送至 25/F 營救 NPC' };
@@ -1558,20 +1559,20 @@ export function computeNextAiAction(
         .filter((vf) => vf >= 1 && vf <= 50 && runtime.floorGrids[vf]?.some((row) => row.includes('npc_shop')))
         .sort((a, b) => b - a)[0];
       if (shopF !== undefined) {
-        return { kind: 'teleport', floorNumber: shopF, reason: `決戰 51/F 前傳送至 ${shopF}/F 商店花光金幣` };
+        return { kind: 'teleport', floorNumber: shopF, reason: `決戰最頂層前傳送至 ${formatFloorLabel(shopF)} 商店花光金幣` };
       }
     }
-    return moveFromNode(runtime.hero.pos, curAnalysis.stairUpNode, '50/F · 前往 51/F 挑戰終焉魔王');
+    return moveFromNode(runtime.hero.pos, curAnalysis.stairUpNode, '50/F · 前往最頂層挑戰終焉魔王');
   }
 
-  // ===== 規則 9：已打完 51/F 且搜完所有能拿的資源 -> 若能勉強贏真.BOSS 就回 0/F 決戰 =====
+  // ===== 規則 9：已打完最頂層且搜完所有能拿的資源 -> 若能勉強贏真.BOSS 就回 0/F 決戰 =====
   if (runtime.flags?.saved_npc_25 && runtime.flags?.defeated_boss_51) {
     const trueBossId = project.config.trueBossMonsterId;
     const trueBoss = trueBossId ? project.monsters[trueBossId] : undefined;
     const tbEst = trueBoss ? estimateCombat(runtime.hero, trueBoss) : null;
     if (tbEst && tbEst.canDefeat && tbEst.baseLoss < runtime.hero.hp) {
       if (fNum === 0 && curAnalysis.stairDownNode) {
-        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '0/F · 全力決戰 -1/F 真.BOSS');
+        return moveFromNode(runtime.hero.pos, curAnalysis.stairDownNode, '0/F · 全力決戰最底層真.BOSS');
       }
       if (canTeleportHere && runtime.visitedFloors.includes(0)) {
         return { kind: 'teleport', floorNumber: 0, reason: '整備完畢，傳送回 0/F 挑戰真.BOSS' };
@@ -1585,7 +1586,7 @@ export function computeNextAiAction(
       return {
         kind: 'teleport',
         floorNumber: highestNormalVisited,
-        reason: `傳送返回最高進度 ${highestNormalVisited}/F 繼續推層`,
+        reason: `傳送返回最高進度 ${formatFloorLabel(highestNormalVisited)} 繼續推層`,
       };
     }
   }
@@ -1595,16 +1596,16 @@ export function computeNextAiAction(
     return moveFromNode(
       runtime.hero.pos,
       curAnalysis.stairUpNode,
-      `${fNum}/F · 強攻突破前往 ${fNum + 1}/F`,
+      `${formatFloorLabel(fNum)} · 強攻突破前往 ${formatFloorLabel(fNum + 1)}`,
     );
   }
   if (curAnalysis.cheapestSafeMonster) {
     return moveFromNode(
       runtime.hero.pos,
       curAnalysis.cheapestSafeMonster.node,
-      `${fNum}/F · 突破守衛【${curAnalysis.cheapestSafeMonster.monster.name}】`,
+      `${formatFloorLabel(fNum)} · 突破守衛【${curAnalysis.cheapestSafeMonster.monster.name}】`,
     );
   }
 
-  return { kind: 'done', reason: `目前於 ${fNum}/F 無可行安全路線，AI 已停止` };
+  return { kind: 'done', reason: `目前於 ${formatFloorLabel(fNum)} 無可行安全路線，AI 已停止` };
 }

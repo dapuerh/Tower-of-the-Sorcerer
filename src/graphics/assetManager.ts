@@ -125,11 +125,11 @@ export const ASSET_CATALOG: AssetEntryMeta[] = [
   { key: 'seraph_void', label: '虛空審判天使', category: 'monsters', path: 'assets/images/monsters/seraph_void.png', previewSpriteKey: 'monster_seraph', previewColor: '#a855f7' },
   { key: 'lich_emperor', label: '冥界巫妖王', category: 'monsters', path: 'assets/images/monsters/lich_emperor.png', previewSpriteKey: 'monster_lich', previewColor: '#0f766e' },
   { key: 'reaper_overlord', label: '終焉冥王', category: 'monsters', path: 'assets/images/monsters/reaper_overlord.png', previewSpriteKey: 'monster_reaper', previewColor: '#be123c' },
-  // 51F & -1F Bosses (4)
-  { key: 'mini_boss_fire', label: '51F 小BOSS·熾焰魔將', category: 'monsters', path: 'assets/images/monsters/mini_boss_fire.png', previewSpriteKey: 'monster_mini_boss_fire', previewColor: '#c23b22' },
-  { key: 'mini_boss_ice', label: '51F 小BOSS·冥霜魔將', category: 'monsters', path: 'assets/images/monsters/mini_boss_ice.png', previewSpriteKey: 'monster_mini_boss_ice', previewColor: '#1f5f99' },
-  { key: 'boss_red', label: '51F 終焉魔王', category: 'monsters', path: 'assets/images/monsters/boss_red.png', previewSpriteKey: 'monster_demon_lord', previewColor: '#b51d2d' },
-  { key: 'true_boss', label: '-1F 真.BOSS·虛空主宰', category: 'monsters', path: 'assets/images/monsters/true_boss.png', previewSpriteKey: 'monster_true_boss', previewColor: '#c026d3' },
+  // 最頂層 & 最底層 Bosses (4)
+  { key: 'mini_boss_fire', label: '最頂層小BOSS·熾焰魔將', category: 'monsters', path: 'assets/images/monsters/mini_boss_fire.png', previewSpriteKey: 'monster_mini_boss_fire', previewColor: '#c23b22' },
+  { key: 'mini_boss_ice', label: '最頂層小BOSS·冥霜魔將', category: 'monsters', path: 'assets/images/monsters/mini_boss_ice.png', previewSpriteKey: 'monster_mini_boss_ice', previewColor: '#1f5f99' },
+  { key: 'boss_red', label: '最頂層終焉魔王', category: 'monsters', path: 'assets/images/monsters/boss_red.png', previewSpriteKey: 'monster_demon_lord', previewColor: '#b51d2d' },
+  { key: 'true_boss', label: '最底層真.BOSS·虛空主宰', category: 'monsters', path: 'assets/images/monsters/true_boss.png', previewSpriteKey: 'monster_true_boss', previewColor: '#c026d3' },
 ];
 
 export const ASSET_PATHS: Record<string, string> = Object.fromEntries(

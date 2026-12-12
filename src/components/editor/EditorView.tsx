@@ -6,6 +6,7 @@ import { FloorBar } from './FloorBar';
 import { ObjectPalette } from './ObjectPalette';
 import { ProjectConfigModal } from './ProjectConfigModal';
 import { QuickTestModal } from './QuickTestModal';
+import { RandomModeBar } from './RandomModeBar';
 
 export function EditorView() {
   const applyAndSaveProject = useTowerStore((s) => s.applyAndSaveProject);
@@ -20,6 +21,8 @@ export function EditorView() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-4">
+      <RandomModeBar />
+
       <FloorBar
         onOpenQuickTest={() => setQuickTestOpen(true)}
         onOpenProjectConfig={() => setConfigOpen(true)}

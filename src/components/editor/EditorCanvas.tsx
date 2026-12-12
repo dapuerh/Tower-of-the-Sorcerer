@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { Lock } from 'lucide-react';
+import { formatFloorLabel, isFloorLockedByRandomMode } from '../../engine/floorLabel';
 import { resolveCell } from '../../engine/tileResolver';
 import { useSpriteAnimFrame } from '../../graphics/spriteAnimation';
 import { spriteRegistry } from '../../graphics/spriteRegistry';
@@ -26,6 +28,7 @@ export function EditorCanvas() {
   const floorDef =
     project.floors.find((f) => f.floorNumber === editingFloorNumber) ?? project.floors[0];
   const grid = floorDef?.grid;
+  const isLocked = floorDef ? isFloorLockedByRandomMode(project, floorDef.floorNumber) : false;
   const gridHeight = grid?.length ?? project.config.gridHeight;
   const gridWidth = grid?.[0]?.length ?? project.config.gridWidth;
   const TILE_SIZE = Math.max(gridWidth, gridHeight) >= 15 ? 36 : 44;
@@ -146,7 +149,7 @@ export function EditorCanvas() {
   };
 
   const applyAtCell = (pos: GridPos, button: number) => {
-    if (!floorDef) return;
+    if (!floorDef || isLocked) return;
 
     // Right click always erases to 'floor'
     if (button === 2) {
@@ -167,6 +170,7 @@ export function EditorCanvas() {
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (isLocked) return;
     const pos = getCellFromEvent(e);
     if (!pos) return;
     dragButtonRef.current = e.button;
@@ -197,7 +201,7 @@ export function EditorCanvas() {
 
   return (
     <div className="flex flex-1 flex-col items-center gap-3">
-      <div className="rpg-panel-brass rounded-lg p-2">
+      <div className="rpg-panel-brass relative rounded-lg p-2">
         <canvas
           id="editor-map-canvas"
           ref={canvasRef}
@@ -209,8 +213,26 @@ export function EditorCanvas() {
             width: `min(100%, ${logicalWidth}px)`,
             aspectRatio: `${gridWidth} / ${gridHeight}`,
           }}
-          className="pixelated block cursor-crosshair rounded border border-[#2a3142] select-none"
+          className={`pixelated block rounded border border-[#2a3142] select-none ${
+            isLocked ? 'cursor-not-allowed opacity-45 grayscale-[35%]' : 'cursor-crosshair'
+          }`}
         />
+        {isLocked && floorDef && (
+          <div
+            id="editor-floor-locked-overlay"
+            className="pointer-events-none absolute inset-2 flex items-center justify-center rounded"
+          >
+            <div className="flex max-w-[320px] flex-col items-center gap-1.5 rounded-lg border border-[#b88a34]/70 bg-[#0c0e13]/90 px-4 py-3 text-center shadow-2xl">
+              <Lock className="h-6 w-6 text-[#f2ca74]" />
+              <div className="text-sm font-bold text-[#f2ca74]">
+                {formatFloorLabel(floorDef.floorNumber)} 已鎖定
+              </div>
+              <div className="text-[11px] leading-relaxed text-[#b8c0cf]">
+                已啟用隨機生成模式，此樓層由系統每局隨機生成，不允許編輯。僅 0/F、最頂層、最底層可編輯。
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="rpg-inset flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-xs text-[#b8c0cf]">

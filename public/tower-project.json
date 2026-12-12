@@ -2,7 +2,7 @@
   "schemaVersion": 6,
   "meta": {
     "title": "終焉魔塔（15×15 · 53 層完整版）",
-    "description": "共 53 層（-1F 隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、51F 固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
+    "description": "共 53 層（最底層隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、最頂層固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
     "updatedAt": "2026-12-11T08:02:42.973Z"
   },
   "config": {
@@ -1239,7 +1239,7 @@
       "id": "iron_boss51",
       "name": "魔王殿鐵門閘",
       "spriteKey": "gate_iron",
-      "description": "需先打敗 51F 駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開",
+      "description": "需先打敗最頂層駐守的兩名小 BOSS（熾焰魔將、冥霜魔將）才會自動打開",
       "condition": {
         "kind": "defeat_monsters",
         "monsterIds": [
@@ -1253,7 +1253,7 @@
       "id": "iron_dungeon_entry",
       "name": "隱藏地牢鐵門閘",
       "spriteKey": "gate_iron",
-      "description": "需救出 25F 的神秘賢者並打倒 51F 終焉魔王後才會自動打開",
+      "description": "需救出 25F 的神秘賢者並打倒最頂層終焉魔王後才會自動打開",
       "condition": {
         "kind": "all",
         "conditions": [
@@ -1276,7 +1276,7 @@
       "id": "sage_25",
       "name": "神秘賢者",
       "spriteKey": "npc_prisoner",
-      "dialogue": "感謝你救出我！記住：打倒 51F 的【終焉魔王】後，0F 地面層東側通往隱藏地牢（-1F）的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！",
+      "dialogue": "感謝你救出我！記住：打倒最頂層的【終焉魔王】後，0F 地面層東側通往最底層隱藏地牢的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！",
       "flagToSet": "saved_npc_25",
       "disappearAfterTalk": true
     },
@@ -1284,7 +1284,7 @@
       "id": "jack",
       "name": "傑克",
       "spriteKey": "npc_jack",
-      "dialogue": "傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒 51F 黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（-1F）的隱藏樓梯喔！」",
+      "dialogue": "傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒最頂層黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（最底層）的隱藏樓梯喔！」",
       "flagToSet": "met_npc_jack",
       "disappearAfterTalk": false
     }

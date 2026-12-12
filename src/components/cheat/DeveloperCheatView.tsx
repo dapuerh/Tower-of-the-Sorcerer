@@ -1,3 +1,4 @@
+import { formatFloorLabel } from '../../engine/floorLabel';
 import { useEffect, useState } from 'react';
 import {
   Biohazard,
@@ -73,7 +74,7 @@ export function DeveloperCheatView() {
     applyDeveloperCheat(draft);
     setIsDirty(false);
     setAppliedNotice(
-      `已將參數套用至當前遊戲（${draft.targetFloor}F · HP ${draft.hp} / ATK ${draft.atk} / DEF ${draft.def} · 暴擊 ${clampCritRate(draft.critRate)}% / ${clampCritDamage(draft.critDamage)}%）！`,
+      `已將參數套用至當前遊戲（${formatFloorLabel(draft.targetFloor, 'F')} · HP ${draft.hp} / ATK ${draft.atk} / DEF ${draft.def} · 暴擊 ${clampCritRate(draft.critRate)}% / ${clampCritDamage(draft.critDamage)}%）！`,
     );
     if (switchToPlay) {
       setMode('play');
@@ -318,7 +319,7 @@ export function DeveloperCheatView() {
               >
                 {project.floors.map((f) => (
                   <option key={f.floorNumber} value={f.floorNumber}>
-                    {f.floorNumber}F · {f.name}
+                    {formatFloorLabel(f.floorNumber, 'F')} · {f.name}
                   </option>
                 ))}
               </select>
@@ -458,7 +459,7 @@ export function DeveloperCheatView() {
           {/* Story Flags & Hidden Dungeon Triggers */}
           <div className="border-t border-[#2b3344] pt-3">
             <div className="mb-2 text-xs font-semibold text-[#c084fc]">
-              劇情旗標與隱藏地牢 (-1F) 開啟條件
+              劇情旗標與最底層隱藏地牢開啟條件
             </div>
             <div className="flex flex-wrap gap-3">
               <label className="rpg-inset flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs">
@@ -490,7 +491,7 @@ export function DeveloperCheatView() {
                   }
                   className="accent-[#c084fc]"
                 />
-                <span className="font-semibold text-[#ebe4d3]">已打倒 51F 終焉魔王</span>
+                <span className="font-semibold text-[#ebe4d3]">已打倒最頂層終焉魔王</span>
               </label>
             </div>
           </div>
