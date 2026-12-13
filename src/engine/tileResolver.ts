@@ -120,7 +120,10 @@ export function resolveCell(
         cellId,
         npc,
         label: npc.name,
-        spriteKey: npc.spriteKey || 'npc_prisoner',
+        spriteKey:
+          npc.eventKind === 'blank_event'
+            ? 'event_blank'
+            : npc.spriteKey || 'npc_prisoner',
       };
     }
   }

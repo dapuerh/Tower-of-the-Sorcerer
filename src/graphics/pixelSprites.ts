@@ -348,6 +348,34 @@ export const PIXEL_SPRITES: Record<string, PixelArtDef> = {
     },
   },
 
+  // 空白事件（僅於地圖編輯器與調色盤顯示，遊玩模式中隱形，踩中即觸發）
+  event_blank: {
+    rows: [
+      '.cc..cc..cc..cc.',
+      'c..............c',
+      'c..aaaaaaaaaa..c',
+      '...a........a...',
+      'c..a..gggg..a..c',
+      'c..a..g.....a..c',
+      '...a..ggg...a...',
+      'c..a..g.....a..c',
+      'c..a..gggg..a..c',
+      '...a........a...',
+      'c..a..b..b..a..c',
+      'c..a...bb...a..c',
+      '...aaaaaaaaaa...',
+      'c..............c',
+      'c..............c',
+      '.cc..cc..cc..cc.',
+    ],
+    palette: {
+      a: '#38bdf8',
+      b: '#f2ca74',
+      c: '#0ea5e9',
+      g: '#e0f2fe',
+    },
+  },
+
   // NPC 傑克：頭戴深棕探險帽、翡翠披肩與紅棕圍巾的冒險者
   npc_jack: {
     rows: [

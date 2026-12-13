@@ -24,8 +24,15 @@ import { SpritePreview } from '../common/SpritePreview';
 const EXTRA_STATUS_PRESETS = ['詛咒', '燃燒'];
 
 function buildDraftFromStore(): DeveloperCheatPayload {
-  const { runtime } = useTowerStore.getState();
+  const { runtime, project } = useTowerStore.getState();
   const crit = getEffectiveHeroCrit(runtime.hero);
+  const mergedVars: Record<string, number> = {};
+  for (const v of project.variables ?? []) {
+    if (v.name.trim()) mergedVars[v.name.trim()] = v.initialValue;
+  }
+  for (const [k, val] of Object.entries(runtime.variables ?? {})) {
+    mergedVars[k] = val;
+  }
   return {
     hp: runtime.hero.hp,
     atk: runtime.hero.atk,
@@ -44,6 +51,7 @@ function buildDraftFromStore(): DeveloperCheatPayload {
     extraStatuses: [...(runtime.hero.statuses?.extra ?? [])],
     targetFloor: runtime.currentFloor,
     flags: { ...(runtime.flags ?? {}) },
+    variables: mergedVars,
   };
 }
 
@@ -494,6 +502,51 @@ export function DeveloperCheatView() {
                 <span className="font-semibold text-[#ebe4d3]">已打倒最頂層終焉魔王</span>
               </label>
             </div>
+          </div>
+
+          {/* Live Runtime Variables ([變量名稱] / [變量數值]) */}
+          <div className="border-t border-[#2b3344] pt-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#7dd3fc]">
+                劇情變量即時調整（變量名稱 / 變量數值）
+              </span>
+              <span className="text-[10px] text-[#8d96a8]">
+                達標即觸發對應條件 NPC 現身（如 變量名稱001 ≥ 5 → 25/F 傑克）
+              </span>
+            </div>
+            {Object.keys(draft.variables ?? {}).length === 0 ? (
+              <div className="rpg-inset rounded-md px-3 py-2 text-[11px] text-[#8d96a8]">
+                目前無專案變量，請至地圖編輯器的「變量管理」新增。
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {Object.entries(draft.variables ?? {}).map(([varName, varVal]) => (
+                  <label
+                    key={varName}
+                    className="rpg-inset flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs"
+                  >
+                    <span className="truncate font-semibold text-[#f2ca74]" title={varName}>
+                      {varName}
+                    </span>
+                    <input
+                      id={`cheat-var-${varName}`}
+                      type="number"
+                      value={varVal}
+                      onChange={(e) =>
+                        updateDraft((d) => ({
+                          ...d,
+                          variables: {
+                            ...(d.variables ?? {}),
+                            [varName]: Number(e.target.value) || 0,
+                          },
+                        }))
+                      }
+                      className="rpg-inset font-mono-num w-20 rounded px-2 py-1 text-right text-xs text-[#7dd3fc] outline-none focus:border-[#38bdf8]"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

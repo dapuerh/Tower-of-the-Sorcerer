@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { calculateCombat } from '../../engine/combat';
+import { isNpcVisible } from '../../engine/events';
 import { resolveCell } from '../../engine/tileResolver';
 import { useSpriteAnimFrame } from '../../graphics/spriteAnimation';
 import { spriteRegistry } from '../../graphics/spriteRegistry';
@@ -86,7 +87,7 @@ export function GameCanvas({ compact = false }: GameCanvasProps) {
           resolved.kind === 'iron_gate'
         ) {
           spriteRegistry.draw(ctx, resolved.spriteKey, px, py, TILE_SIZE);
-        } else if (resolved.kind === 'npc_shop' || resolved.kind === 'npc') {
+        } else if (resolved.kind === 'npc_shop') {
           spriteRegistry.draw(
             ctx,
             resolved.spriteKey,
@@ -97,6 +98,20 @@ export function GameCanvas({ compact = false }: GameCanvasProps) {
             resolved.spriteKey,
             animFrame,
           );
+        } else if (resolved.kind === 'npc') {
+          // 未達現身條件或屬於空白事件時，遊玩畫面不繪製圖示（僅顯示底層地板）
+          if (resolved.npc.eventKind !== 'blank_event' && isNpcVisible(resolved.npc, runtime)) {
+            spriteRegistry.draw(
+              ctx,
+              resolved.spriteKey,
+              px,
+              py,
+              TILE_SIZE,
+              undefined,
+              resolved.spriteKey,
+              animFrame,
+            );
+          }
         } else if (resolved.kind === 'item') {
           spriteRegistry.draw(ctx, resolved.item.spriteKey, px, py, TILE_SIZE, resolved.item.color);
         } else if (resolved.kind === 'monster') {

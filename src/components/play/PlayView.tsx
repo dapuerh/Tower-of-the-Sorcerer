@@ -27,6 +27,7 @@ import { useTowerStore } from '../../store/useTowerStore';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { SpritePreview } from '../common/SpritePreview';
 import { BattleModal } from './BattleModal';
+import { EventDialogueModal } from './EventDialogueModal';
 import { GameCanvas } from './GameCanvas';
 import { HeroHud } from './HeroHud';
 import { MonsterBookPanel } from './MonsterBookPanel';
@@ -61,6 +62,7 @@ export function PlayView() {
   const runtime = useTowerStore((s) => s.runtime);
   const playScreen = useTowerStore((s) => s.playScreen);
   const activeBattle = useTowerStore((s) => s.activeBattle);
+  const activeEvent = useTowerStore((s) => s.activeEvent);
   const aiSpectateMode = useTowerStore((s) => s.aiSpectateMode);
   const startAiAutoPlay = useTowerStore((s) => s.startAiAutoPlay);
   const pendingHiddenFloorEntry = useTowerStore((s) => s.pendingHiddenFloorEntry);
@@ -90,6 +92,7 @@ export function PlayView() {
         playScreen !== 'playing' ||
         aiSpectateMode !== 'off' ||
         activeBattle ||
+        activeEvent ||
         pendingHiddenFloorEntry ||
         isShopOpen ||
         isSaveLoadOpen ||
@@ -149,6 +152,7 @@ export function PlayView() {
     moveHero,
     aiSpectateMode,
     activeBattle,
+    activeEvent,
     pendingHiddenFloorEntry,
     isShopOpen,
     isSaveLoadOpen,
@@ -683,6 +687,7 @@ export function PlayView() {
 
         <MonsterBookPanel />
         <BattleModal />
+        <EventDialogueModal />
         <RestartConfirmModal
           open={confirmRestartOpen}
           onClose={() => setConfirmRestartOpen(false)}
@@ -719,6 +724,7 @@ export function PlayView() {
       {/* Modals */}
       <MonsterBookPanel />
       <BattleModal />
+      <EventDialogueModal />
       <RestartConfirmModal
         open={confirmRestartOpen}
         onClose={() => setConfirmRestartOpen(false)}

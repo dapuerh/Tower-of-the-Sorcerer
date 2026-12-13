@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, Pencil, Sparkles } from 'lucide-react';
+import { formatAppearConditionLabel } from '../../engine/events';
 import { formatFloorLabel, isFloorLockedByRandomMode } from '../../engine/floorLabel';
 import { resolveCell } from '../../engine/tileResolver';
 import { useSpriteAnimFrame } from '../../graphics/spriteAnimation';
@@ -7,14 +8,21 @@ import { spriteRegistry } from '../../graphics/spriteRegistry';
 import { useTowerStore } from '../../store/useTowerStore';
 import type { GridPos } from '../../types/schema';
 
-export function EditorCanvas() {
+interface EditorCanvasProps {
+  onEditEvent: (npcId: string) => void;
+}
+
+export function EditorCanvas({ onEditEvent }: EditorCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const project = useTowerStore((s) => s.project);
   const editingFloorNumber = useTowerStore((s) => s.editingFloorNumber);
   const editorTool = useTowerStore((s) => s.editorTool);
   const paintCell = useTowerStore((s) => s.paintCell);
+  const placeIndependentEvent = useTowerStore((s) => s.placeIndependentEvent);
   const setStartPos = useTowerStore((s) => s.setStartPos);
   const setFloorStairPos = useTowerStore((s) => s.setFloorStairPos);
+  const selectedEditorEventId = useTowerStore((s) => s.selectedEditorEventId);
+  const setSelectedEditorEventId = useTowerStore((s) => s.setSelectedEditorEventId);
 
   const [hoverPos, setHoverPos] = useState<GridPos | null>(null);
   const [assetVersion, setAssetVersion] = useState(0);
@@ -75,7 +83,7 @@ export function EditorCanvas() {
           resolved.kind === 'iron_gate'
         ) {
           spriteRegistry.draw(ctx, resolved.spriteKey, px, py, TILE_SIZE);
-        } else if (resolved.kind === 'npc_shop' || resolved.kind === 'npc') {
+        } else if (resolved.kind === 'npc_shop') {
           spriteRegistry.draw(
             ctx,
             resolved.spriteKey,
@@ -86,6 +94,27 @@ export function EditorCanvas() {
             resolved.spriteKey,
             animFrame,
           );
+        } else if (resolved.kind === 'npc') {
+          spriteRegistry.draw(
+            ctx,
+            resolved.spriteKey,
+            px,
+            py,
+            TILE_SIZE,
+            undefined,
+            resolved.npc.eventKind === 'blank_event' ? undefined : resolved.spriteKey,
+            resolved.npc.eventKind === 'blank_event' ? 0 : animFrame,
+          );
+          if (resolved.npc.appearCondition) {
+            drawCornerPill(ctx, px, py, TILE_SIZE, '條件', '#d8b4fe', 'rgba(59, 7, 100, 0.92)');
+          } else if (resolved.npc.eventKind === 'blank_event') {
+            drawCornerPill(ctx, px, py, TILE_SIZE, '事件', '#7dd3fc', 'rgba(12, 42, 66, 0.92)');
+          }
+          if (selectedEditorEventId && resolved.npc.id === selectedEditorEventId) {
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+          }
         } else if (resolved.kind === 'item') {
           spriteRegistry.draw(ctx, resolved.item.spriteKey, px, py, TILE_SIZE, resolved.item.color);
         } else if (resolved.kind === 'monster') {
@@ -134,7 +163,20 @@ export function EditorCanvas() {
     }
 
     ctx.restore();
-  }, [grid, floorDef, project, hoverPos, gridWidth, gridHeight, logicalWidth, logicalHeight, assetVersion, TILE_SIZE, animFrame]);
+  }, [
+    grid,
+    floorDef,
+    project,
+    hoverPos,
+    gridWidth,
+    gridHeight,
+    logicalWidth,
+    logicalHeight,
+    assetVersion,
+    TILE_SIZE,
+    animFrame,
+    selectedEditorEventId,
+  ]);
 
   const getCellFromEvent = (e: React.MouseEvent<HTMLCanvasElement>): GridPos | null => {
     const canvas = canvasRef.current;
@@ -148,7 +190,7 @@ export function EditorCanvas() {
     return { x, y };
   };
 
-  const applyAtCell = (pos: GridPos, button: number) => {
+  const applyAtCell = (pos: GridPos, button: number, isDrag = false) => {
     if (!floorDef || isLocked) return;
 
     // Right click always erases to 'floor'
@@ -157,7 +199,37 @@ export function EditorCanvas() {
       return;
     }
 
+    if (editorTool.kind === 'edit_event') {
+      if (isDrag || !grid) return;
+      const cellId = grid[pos.y]?.[pos.x];
+      if (cellId && cellId.startsWith('npc:')) {
+        const npcId = cellId.slice(4);
+        if (project.npcs?.[npcId]) {
+          setSelectedEditorEventId(npcId);
+          onEditEvent(npcId);
+        }
+      }
+      return;
+    }
+
+    if (editorTool.kind === 'place_event_template') {
+      // Only place ONE independent event per click (prevent drag-spamming dozens of events)
+      if (isDrag) return;
+      const created = placeIndependentEvent(
+        floorDef.floorNumber,
+        pos.x,
+        pos.y,
+        editorTool.template,
+      );
+      if (created) {
+        setSelectedEditorEventId(created.id);
+      }
+      return;
+    }
+
     if (editorTool.kind === 'paint') {
+      // Prevent drag-spamming independent NPC clones across multiple tiles
+      if (isDrag && editorTool.cellId.startsWith('npc:')) return;
       paintCell(floorDef.floorNumber, pos.x, pos.y, editorTool.cellId);
     } else if (editorTool.kind === 'set_start') {
       setStartPos(floorDef.floorNumber, pos);
@@ -174,7 +246,7 @@ export function EditorCanvas() {
     const pos = getCellFromEvent(e);
     if (!pos) return;
     dragButtonRef.current = e.button;
-    applyAtCell(pos, e.button);
+    applyAtCell(pos, e.button, false);
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -182,7 +254,21 @@ export function EditorCanvas() {
     setHoverPos(pos);
     if (pos && dragButtonRef.current !== null) {
       if (dragButtonRef.current === 2 || editorTool.kind === 'paint') {
-        applyAtCell(pos, dragButtonRef.current);
+        applyAtCell(pos, dragButtonRef.current, true);
+      }
+    }
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (isLocked || !grid) return;
+    const pos = getCellFromEvent(e);
+    if (!pos) return;
+    const cellId = grid[pos.y]?.[pos.x];
+    if (cellId && cellId.startsWith('npc:')) {
+      const npcId = cellId.slice(4);
+      if (project.npcs?.[npcId]) {
+        setSelectedEditorEventId(npcId);
+        onEditEvent(npcId);
       }
     }
   };
@@ -195,9 +281,16 @@ export function EditorCanvas() {
         ? resolved.item.name
         : resolved.kind === 'monster'
           ? resolved.monster.name
-          : resolved.label;
+          : resolved.kind === 'npc'
+            ? `${resolved.npc.name}${resolved.npc.eventKind === 'blank_event' ? '（空白事件）' : '（獨立 NPC）'}`
+            : resolved.label;
     return `座標 (${hoverPos.x}, ${hoverPos.y}) · 當前物件：${name}`;
   })();
+
+  const selectedEvent = selectedEditorEventId ? project.npcs?.[selectedEditorEventId] : null;
+  const selectedCondLabel = selectedEvent
+    ? formatAppearConditionLabel(selectedEvent.appearCondition)
+    : '';
 
   return (
     <div className="flex flex-1 flex-col items-center gap-3">
@@ -207,6 +300,7 @@ export function EditorCanvas() {
           ref={canvasRef}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
+          onDoubleClick={handleDoubleClick}
           onMouseLeave={() => setHoverPos(null)}
           onContextMenu={(e) => e.preventDefault()}
           style={{
@@ -214,7 +308,11 @@ export function EditorCanvas() {
             aspectRatio: `${gridWidth} / ${gridHeight}`,
           }}
           className={`pixelated block rounded border border-[#2a3142] select-none ${
-            isLocked ? 'cursor-not-allowed opacity-45 grayscale-[35%]' : 'cursor-crosshair'
+            isLocked
+              ? 'cursor-not-allowed opacity-45 grayscale-[35%]'
+              : editorTool.kind === 'edit_event'
+                ? 'cursor-pointer'
+                : 'cursor-crosshair'
           }`}
         />
         {isLocked && floorDef && (
@@ -235,6 +333,43 @@ export function EditorCanvas() {
         )}
       </div>
 
+      {/* Selected Independent NPC / Blank Event Quick Action Bar */}
+      {selectedEvent && (
+        <div
+          id="editor-selected-event-bar"
+          className="rpg-panel flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-md border border-[#38bdf8]/45 px-3 py-2 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0 text-[#7dd3fc]" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#ebe4d3]">
+                <span>已選取獨立事件：{selectedEvent.name}</span>
+                <span className="rounded bg-[#13293d] px-1.5 py-0.5 text-[10px] text-[#7dd3fc]">
+                  {selectedEvent.eventKind === 'blank_event' ? '空白事件' : 'NPC'}
+                </span>
+                {selectedCondLabel && (
+                  <span className="rounded bg-[#2a153d] px-1.5 py-0.5 text-[10px] text-[#d8b4fe]">
+                    現身：{selectedCondLabel}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] text-[#8d96a8]">
+                對話段數：{selectedEvent.dialogues?.length ?? (selectedEvent.dialogue ? 1 : 0)} · 雙擊畫布格或點擊右側按鈕編輯
+              </div>
+            </div>
+          </div>
+          <button
+            id="btn-edit-selected-event"
+            type="button"
+            onClick={() => onEditEvent(selectedEvent.id)}
+            className="rpg-btn-gold flex shrink-0 items-center gap-1 rounded-md px-3 py-1.5 text-xs font-bold"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            編輯對話 / 選項 / 變量
+          </button>
+        </div>
+      )}
+
       <div className="rpg-inset flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-xs text-[#b8c0cf]">
         <span id="editor-hover-info" className="font-mono-num">
           {hoveredLabel}
@@ -243,6 +378,29 @@ export function EditorCanvas() {
       </div>
     </div>
   );
+}
+
+function drawCornerPill(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  tileSize: number,
+  label: string,
+  color: string,
+  bg: string,
+) {
+  ctx.font = '700 8px "Noto Sans TC", sans-serif';
+  const tw = ctx.measureText(label).width;
+  const bw = tw + 4;
+  const bh = 11;
+  const bx = px + tileSize - bw - 1;
+  const by = py + 1;
+  ctx.fillStyle = bg;
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = color;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + 2, by + bh / 2 + 0.5);
 }
 
 function drawMarkerBadge(

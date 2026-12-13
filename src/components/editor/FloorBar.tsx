@@ -1,20 +1,34 @@
 import { formatFloorLabel, isFloorLockedByRandomMode } from '../../engine/floorLabel';
-import { ChevronLeft, ChevronRight, CloudUpload, Layers, Lock, Play, Plus, Settings2, Trash2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CloudUpload,
+  Layers,
+  Lock,
+  Play,
+  Plus,
+  Settings2,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { useTowerStore } from '../../store/useTowerStore';
 
 interface FloorBarProps {
   onOpenQuickTest: () => void;
   onOpenProjectConfig: () => void;
+  onOpenVariables: () => void;
   onOpenGithubUpload: () => void;
 }
 
 export function FloorBar({
   onOpenQuickTest,
   onOpenProjectConfig,
+  onOpenVariables,
   onOpenGithubUpload,
 }: FloorBarProps) {
   const project = useTowerStore((s) => s.project);
   const floors = project.floors;
+  const variableCount = project.variables?.length ?? 0;
   const randomMode = Boolean(project.config.randomMode);
   const editingFloorNumber = useTowerStore((s) => s.editingFloorNumber);
   const setEditingFloorNumber = useTowerStore((s) => s.setEditingFloorNumber);
@@ -122,6 +136,16 @@ export function FloorBar({
               />
             </label>
           )}
+
+          <button
+            id="editor-btn-variables"
+            type="button"
+            onClick={onOpenVariables}
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#a855f7]/50 px-3 py-1.5 text-xs font-semibold text-[#d8b4fe] hover:border-[#a855f7]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            變量管理 ({variableCount})
+          </button>
 
           <button
             id="editor-btn-project-config"

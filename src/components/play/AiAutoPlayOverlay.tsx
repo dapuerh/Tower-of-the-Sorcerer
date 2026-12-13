@@ -86,6 +86,17 @@ export function AiAutoPlayOverlay() {
       const st = useTowerStore.getState();
       if (st.aiSpectateMode !== 'running') return;
 
+      // 若 AI 觸發劇情 NPC 對話視窗，自動推進或選擇第一項並關閉
+      if (st.activeEvent) {
+        const entry = st.activeEvent.dialogues[st.activeEvent.currentIndex];
+        if (st.activeEvent.choiceResponseText === null && entry?.choices && entry.choices.length > 0) {
+          st.chooseActiveEventOption(entry.choices[0].id);
+        } else {
+          st.advanceActiveEvent();
+        }
+        return;
+      }
+
       const act = computeNextAiAction(
         st.runtime,
         st.project,

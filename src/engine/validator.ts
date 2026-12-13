@@ -178,6 +178,16 @@ export function validateTowerProject(raw: unknown): ValidationResult {
         },
   };
 
+  const normalizedVariables = Array.isArray(raw.variables)
+    ? raw.variables
+        .filter((v): v is Record<string, unknown> => isObject(v) && typeof v.name === 'string' && v.name.trim().length > 0)
+        .map((v) => ({
+          name: (v.name as string).trim(),
+          initialValue: isFiniteNumber(v.initialValue) ? v.initialValue : 0,
+          ...(typeof v.description === 'string' ? { description: v.description } : {}),
+        }))
+    : undefined;
+
   const normalized: TowerProjectData = {
     schemaVersion: isFiniteNumber(raw.schemaVersion) ? raw.schemaVersion : 1,
     meta: isObject(raw.meta)
@@ -196,6 +206,7 @@ export function validateTowerProject(raw: unknown): ValidationResult {
     items: raw.items as Record<string, ItemDef>,
     ...(isObject(raw.gates) ? { gates: raw.gates as TowerProjectData['gates'] } : {}),
     ...(isObject(raw.npcs) ? { npcs: raw.npcs as TowerProjectData['npcs'] } : {}),
+    ...(normalizedVariables ? { variables: normalizedVariables } : {}),
     floors: (raw.floors as FloorDef[]).sort((a, b) => a.floorNumber - b.floorNumber),
   };
 

@@ -17,6 +17,15 @@ import {
   getEffectiveHeroCombatStats,
 } from '../engine/combat';
 import {
+  advanceEventDialogue,
+  applyVariableChanges,
+  finalizeEventSession,
+  isNpcVisible,
+  selectEventChoice,
+  startEventSession,
+} from '../engine/events';
+import {
+  applyPoisonStep,
   attemptMove,
   cloneGrid,
   createInitialRuntime,
@@ -36,6 +45,7 @@ import {
 import { resolveCell } from '../engine/tileResolver';
 import { validateTowerProject } from '../engine/validator';
 import type {
+  ActiveEventSession,
   AppMode,
   BattleSession,
   CellId,
@@ -48,14 +58,17 @@ import type {
   GameRuntimeState,
   GridPos,
   HeroStats,
+  IndependentEventTemplate,
   ItemDef,
   MonsterDef,
+  NpcDef,
   PlayScreen,
   SaveSlot,
   TowerProjectData,
+  VariableDef,
 } from '../types/schema';
 
-const PROJECT_STORAGE_KEY = 'magic_tower_project_v17';
+const PROJECT_STORAGE_KEY = 'magic_tower_project_v18';
 const SAVES_STORAGE_KEY = IS_STANDARD_EDITION
   ? 'magic_tower_saves_standard_v1'
   : 'magic_tower_saves_v1';
@@ -75,6 +88,7 @@ export interface DeveloperCheatPayload {
   extraStatuses: string[];
   targetFloor: number;
   flags?: Record<string, boolean>;
+  variables?: Record<string, number>;
 }
 
 function loadSavedProject(): TowerProjectData {
@@ -150,16 +164,19 @@ interface TowerStore {
   isAssetModalOpen: boolean;
   setAssetModalOpen: (open: boolean) => void;
 
-  // Visual combat feedback & live battle session
+  // Visual combat feedback & live battle / event sessions
   effects: FloatingEffect[];
   combatFlash: { floor: number; pos: GridPos; until: number } | null;
   activeBattle: BattleSession | null;
+  activeEvent: ActiveEventSession | null;
 
   // Editor state
   editingFloorNumber: number;
   setEditingFloorNumber: (floorNumber: number) => void;
   editorTool: EditorToolMode;
   setEditorTool: (tool: EditorToolMode) => void;
+  selectedEditorEventId: string | null;
+  setSelectedEditorEventId: (npcId: string | null) => void;
 
   // Play Mode actions
   pendingHiddenFloorEntry: { dx: number; dy: number; targetFloor: number } | null;
@@ -174,6 +191,9 @@ interface TowerStore {
   setAiSpectateSpeed: (speed: 'normal' | 'fast') => void;
   setAiStatusText: (text: string) => void;
   moveHero: (dx: number, dy: number) => void;
+  advanceActiveEvent: () => void;
+  chooseActiveEventOption: (choiceId: string) => void;
+  closeActiveEvent: () => void;
   stepBattle: () => void;
   retreatBattle: () => void;
   finishBattle: () => void;
@@ -198,6 +218,17 @@ interface TowerStore {
 
   // Editor actions (with live sync to Play Mode!)
   paintCell: (floorNumber: number, x: number, y: number, cellId: CellId) => void;
+  placeIndependentEvent: (
+    floorNumber: number,
+    x: number,
+    y: number,
+    template: IndependentEventTemplate,
+  ) => NpcDef | null;
+  createIndependentNpc: (template: IndependentEventTemplate, customName?: string) => NpcDef;
+  upsertNpc: (npc: NpcDef) => void;
+  deleteNpc: (npcId: string) => void;
+  upsertVariable: (variable: VariableDef, previousName?: string) => void;
+  deleteVariable: (name: string) => void;
   setStartPos: (floorNumber: number, pos: GridPos) => void;
   setFloorStairPos: (floorNumber: number, which: 'upStairPos' | 'downStairPos', pos: GridPos) => void;
   addFloor: (name?: string) => void;
@@ -282,6 +313,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       mode: 'play',
       playScreen: 'playing',
       activeBattle: null,
+      activeEvent: null,
       pendingHiddenFloorEntry: null,
       isShopOpen: false,
       isSaveLoadOpen: false,
@@ -297,6 +329,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       mode: 'play',
       playScreen: 'title',
       activeBattle: null,
+      activeEvent: null,
       isShopOpen: false,
       isSaveLoadOpen: false,
       isTeleporterOpen: false,
@@ -312,6 +345,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       mode: 'play',
       playScreen: 'exited',
       activeBattle: null,
+      activeEvent: null,
       isShopOpen: false,
       isSaveLoadOpen: false,
       isTeleporterOpen: false,
@@ -339,6 +373,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   effects: [],
   combatFlash: null,
   activeBattle: null,
+  activeEvent: null,
   pendingHiddenFloorEntry: null,
   aiSpectateMode: 'off',
   aiSpectateSpeed: 'normal',
@@ -348,6 +383,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   setEditingFloorNumber: (floorNumber) => set({ editingFloorNumber: floorNumber }),
   editorTool: { kind: 'paint', cellId: 'wall' },
   setEditorTool: (tool) => set({ editorTool: tool }),
+  selectedEditorEventId: null,
+  setSelectedEditorEventId: (selectedEditorEventId) => set({ selectedEditorEventId }),
 
   startAiAutoPlay: () => {
     if (IS_STANDARD_EDITION) return;
@@ -406,8 +443,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   moveHero: (dx, dy) => {
-    const { runtime, project, effects, activeBattle, pendingHiddenFloorEntry } = get();
-    if (activeBattle || pendingHiddenFloorEntry || runtime.status !== 'playing') return;
+    const { runtime, project, effects, activeBattle, activeEvent, pendingHiddenFloorEntry } = get();
+    if (activeBattle || activeEvent || pendingHiddenFloorEntry || runtime.status !== 'playing') return;
 
     const currentGrid = runtime.floorGrids[runtime.currentFloor];
     if (currentGrid) {
@@ -437,6 +474,61 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
             });
             return;
           }
+        }
+
+        // 獨立 NPC 或 空白事件（若未達現身條件則直接視同地板走過）
+        if (resolved.kind === 'npc' && isNpcVisible(resolved.npc, runtime)) {
+          const { npc } = resolved;
+          const isBlankEvent = npc.eventKind === 'blank_event';
+          const now = Date.now();
+          let steppedRuntime: GameRuntimeState = {
+            ...runtime,
+            hero: {
+              ...runtime.hero,
+              facing,
+              ...(isBlankEvent ? { pos: { x: nx, y: ny } } : {}),
+            },
+          };
+          let stepEffect: FloatingEffect | undefined;
+
+          // 踩中空白事件算移動一步，需套用中毒每步扣血判定
+          if (isBlankEvent) {
+            const poisonLevel = (runtime.hero.statuses?.poisonLevel ?? 0) as 0 | 1 | 2 | 3;
+            const poisonApplied = applyPoisonStep(
+              { runtime: steppedRuntime },
+              project,
+              poisonLevel,
+            );
+            steppedRuntime = poisonApplied.runtime;
+            stepEffect = poisonApplied.effect;
+            if (steppedRuntime.status !== 'playing') {
+              const nextEffects = stepEffect
+                ? [...effects.filter((e) => now - e.createdAt < 900), stepEffect]
+                : effects.filter((e) => now - e.createdAt < 900);
+              set({ runtime: steppedRuntime, effects: nextEffects });
+              return;
+            }
+          }
+
+          const started = startEventSession(
+            steppedRuntime,
+            project,
+            runtime.currentFloor,
+            { x: nx, y: ny },
+            facing,
+            npc,
+            isBlankEvent,
+          );
+          const combinedEffects = [...effects.filter((e) => now - e.createdAt < 900)];
+          if (stepEffect) combinedEffects.push(stepEffect);
+          if (started.effect) combinedEffects.push(started.effect);
+
+          set({
+            runtime: started.runtime,
+            activeEvent: started.activeEvent,
+            effects: combinedEffects,
+          });
+          return;
         }
 
         if (resolved.kind === 'monster') {
@@ -509,6 +601,51 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       combatFlash: outcome.combatFlashPos
         ? { floor: outcome.runtime.currentFloor, pos: outcome.combatFlashPos, until: now + 220 }
         : get().combatFlash,
+    });
+  },
+
+  advanceActiveEvent: () => {
+    const { activeEvent, runtime, project, effects } = get();
+    if (!activeEvent) return;
+    const res = advanceEventDialogue(runtime, project, activeEvent);
+    const now = Date.now();
+    const nextEffects = res.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), res.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+    set({
+      runtime: res.runtime,
+      activeEvent: res.activeEvent,
+      effects: nextEffects,
+    });
+  },
+
+  chooseActiveEventOption: (choiceId) => {
+    const { activeEvent, runtime, project, effects } = get();
+    if (!activeEvent) return;
+    const res = selectEventChoice(runtime, project, activeEvent, choiceId);
+    const now = Date.now();
+    const nextEffects = res.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), res.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+    set({
+      runtime: res.runtime,
+      activeEvent: res.activeEvent,
+      effects: nextEffects,
+    });
+  },
+
+  closeActiveEvent: () => {
+    const { activeEvent, runtime, project, effects } = get();
+    if (!activeEvent) return;
+    const res = finalizeEventSession(runtime, project, activeEvent);
+    const now = Date.now();
+    const nextEffects = res.effect
+      ? [...effects.filter((e) => now - e.createdAt < 900), res.effect]
+      : effects.filter((e) => now - e.createdAt < 900);
+    set({
+      runtime: res.runtime,
+      activeEvent: null,
+      effects: nextEffects,
     });
   },
 
@@ -611,7 +748,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       ? { ...(runtime.flags ?? {}), ...payload.flags }
       : { ...(runtime.flags ?? {}) };
 
-    const updatedRt: GameRuntimeState = {
+    let updatedRt: GameRuntimeState = {
       ...runtime,
       currentFloor: nextFloorNumber,
       visitedFloors,
@@ -650,10 +787,31 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       },
     };
 
+    if (payload.variables) {
+      const varChanges = Object.entries(payload.variables).map(([variable, amount]) => ({
+        variable,
+        op: 'set' as const,
+        amount,
+      }));
+      const varApplied = applyVariableChanges(updatedRt, project, varChanges);
+      updatedRt = varApplied.runtime;
+      if (varApplied.appearedNotices.length > 0) {
+        updatedRt = {
+          ...updatedRt,
+          lastMessage: {
+            id: Date.now(),
+            text: `${updatedRt.lastMessage?.text ?? ''} ${varApplied.appearedNotices.join(' ')}`.trim(),
+            tone: 'success',
+          },
+        };
+      }
+    }
+
     const gateCheck = applyAutoOpenIronGates(updatedRt, project);
 
     set({
       activeBattle: null,
+      activeEvent: null,
       runtime: gateCheck.runtime,
       playScreen: 'playing',
     });
@@ -666,6 +824,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       runtime: createInitialRuntime(project, { difficulty }),
       playScreen: 'playing',
       activeBattle: null,
+      activeEvent: null,
       isShopOpen: false,
       isTeleporterOpen: false,
       isMonsterBookOpen: false,
@@ -919,14 +1078,69 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (y < 0 || y >= targetFloor.grid.length || x < 0 || x >= targetFloor.grid[0].length) return;
     if (targetFloor.grid[y][x] === cellId) return;
 
+    let effectiveCellId = cellId;
+    let nextNpcs = project.npcs;
+    let newlySelectedEventId: string | undefined;
+
+    // 每個 NPC / 空白事件在地圖上皆為獨立事件：若欲繪製的 npc:<id> 已存在於其他座標，自動複製一份獨立實例！
+    if (cellId.startsWith('npc:')) {
+      const srcId = cellId.slice(4);
+      const srcNpc = project.npcs?.[srcId];
+      if (srcNpc) {
+        let existsElsewhere = false;
+        for (const fl of project.floors) {
+          for (let ry = 0; ry < fl.grid.length; ry++) {
+            for (let rx = 0; rx < fl.grid[ry].length; rx++) {
+              if (fl.floorNumber === floorNumber && rx === x && ry === y) continue;
+              if (fl.grid[ry][rx] === cellId) {
+                existsElsewhere = true;
+                break;
+              }
+            }
+            if (existsElsewhere) break;
+          }
+          if (existsElsewhere) break;
+        }
+        if (existsElsewhere) {
+          const base = srcId.replace(/_\d+$/, '');
+          let seq = 2;
+          while (project.npcs?.[`${base}_${seq}`]) seq++;
+          const clonedId = `${base}_${seq}`;
+          const clonedNpc: NpcDef = {
+            ...srcNpc,
+            id: clonedId,
+            name: `${srcNpc.name} #${seq}`,
+            dialogues: srcNpc.dialogues
+              ? srcNpc.dialogues.map((d, idx) => ({
+                  ...d,
+                  id: `${clonedId}_d${idx + 1}`,
+                  variableChanges: d.variableChanges?.map((v) => ({ ...v })),
+                  choices: d.choices?.map((c, ci) => ({
+                    ...c,
+                    id: `${clonedId}_c${idx + 1}_${ci + 1}`,
+                    variableChanges: c.variableChanges?.map((v) => ({ ...v })),
+                  })),
+                }))
+              : undefined,
+            appearCondition: srcNpc.appearCondition ? { ...srcNpc.appearCondition } : null,
+          };
+          nextNpcs = { ...(project.npcs ?? {}), [clonedId]: clonedNpc };
+          effectiveCellId = `npc:${clonedId}`;
+          newlySelectedEventId = clonedId;
+        } else {
+          newlySelectedEventId = srcId;
+        }
+      }
+    }
+
     const nextFloorGrid = cloneGrid(targetFloor.grid);
-    nextFloorGrid[y][x] = cellId;
+    nextFloorGrid[y][x] = effectiveCellId;
 
     const nextFloorDef: FloorDef = {
       ...targetFloor,
       grid: nextFloorGrid,
-      ...(cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
-      ...(cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+      ...(effectiveCellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+      ...(effectiveCellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
     };
 
     const nextFloors = [...project.floors];
@@ -935,6 +1149,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const nextProject: TowerProjectData = {
       ...project,
       meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      ...(nextNpcs ? { npcs: nextNpcs } : {}),
       floors: nextFloors,
     };
     persistProject(nextProject);
@@ -944,27 +1159,293 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (nextRuntimeGrids[floorNumber]) {
       const rtGrid = cloneGrid(nextRuntimeGrids[floorNumber]);
       if (y < rtGrid.length && x < rtGrid[0].length) {
-        rtGrid[y][x] = cellId;
+        rtGrid[y][x] = effectiveCellId;
         nextRuntimeGrids[floorNumber] = rtGrid;
       }
     }
 
     const nextRuntimeStairs = { ...(runtime.floorStairs ?? {}) };
-    if (cellId === 'stairs_up' || cellId === 'stairs_down') {
+    if (effectiveCellId === 'stairs_up' || effectiveCellId === 'stairs_down') {
       const existing = nextRuntimeStairs[floorNumber] ?? {
         upStairPos: nextFloorDef.upStairPos,
         downStairPos: nextFloorDef.downStairPos,
       };
       nextRuntimeStairs[floorNumber] = {
         ...existing,
-        ...(cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
-        ...(cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+        ...(effectiveCellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+        ...(effectiveCellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
       };
     }
 
     set({
       project: nextProject,
       runtime: { ...runtime, floorGrids: nextRuntimeGrids, floorStairs: nextRuntimeStairs },
+      ...(newlySelectedEventId ? { selectedEditorEventId: newlySelectedEventId } : {}),
+    });
+  },
+
+  createIndependentNpc: (template, customName) => {
+    const { project } = get();
+    const existingNpcs = project.npcs ?? {};
+    const prefix =
+      template === 'blank_event'
+        ? 'blank_evt'
+        : template === 'npc_jack'
+          ? 'npc_jack'
+          : 'npc_sage';
+    let seq = 1;
+    while (existingNpcs[`${prefix}_${seq}`]) seq++;
+    const newId = `${prefix}_${seq}`;
+
+    const defaultName =
+      customName?.trim() ||
+      (template === 'blank_event'
+        ? `空白事件 #${seq}`
+        : template === 'npc_jack'
+          ? `傑克 #${seq}`
+          : `賢者 #${seq}`);
+
+    const newNpc: NpcDef =
+      template === 'blank_event'
+        ? {
+            id: newId,
+            name: defaultName,
+            spriteKey: 'event_blank',
+            eventKind: 'blank_event',
+            dialogue: '勇者踩中了隱藏事件！',
+            dialogues: [
+              {
+                id: `${newId}_d1`,
+                speaker: '',
+                text: '勇者踩中了隱藏事件！',
+              },
+            ],
+            flagToSet: '',
+            disappearAfterTalk: true,
+            appearCondition: null,
+          }
+        : {
+            id: newId,
+            name: defaultName,
+            spriteKey: template,
+            eventKind: 'npc',
+            dialogue: template === 'npc_jack' ? '嗨，勇者！有什麼事嗎？' : '勇者，請聽我一言……',
+            dialogues: [
+              {
+                id: `${newId}_d1`,
+                speaker: defaultName,
+                text: template === 'npc_jack' ? '嗨，勇者！有什麼事嗎？' : '勇者，請聽我一言……',
+              },
+            ],
+            flagToSet: '',
+            disappearAfterTalk: false,
+            appearCondition: null,
+          };
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      npcs: {
+        ...existingNpcs,
+        [newId]: newNpc,
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject, selectedEditorEventId: newId });
+    return newNpc;
+  },
+
+  placeIndependentEvent: (floorNumber, x, y, template) => {
+    const { project } = get();
+    if (isFloorLockedByRandomMode(project, floorNumber)) return null;
+    const floorDef = project.floors.find((f) => f.floorNumber === floorNumber);
+    if (!floorDef || y < 0 || y >= floorDef.grid.length || x < 0 || x >= floorDef.grid[0].length) {
+      return null;
+    }
+    const created = get().createIndependentNpc(template);
+    get().paintCell(floorNumber, x, y, `npc:${created.id}`);
+    return created;
+  },
+
+  upsertNpc: (npc) => {
+    const { project } = get();
+    const dialogues = npc.dialogues ?? [];
+    const fallbackDialogue =
+      dialogues.length > 0 ? dialogues[0].text : npc.dialogue ?? '';
+
+    const normalizedNpc: NpcDef = {
+      ...npc,
+      name: npc.name.trim() || npc.id,
+      eventKind: npc.eventKind ?? 'npc',
+      spriteKey: npc.eventKind === 'blank_event' ? 'event_blank' : npc.spriteKey || 'npc_jack',
+      dialogue: fallbackDialogue,
+      dialogues: dialogues.map((d) => ({
+        ...d,
+        variableChanges: d.variableChanges?.filter((v) => v.variable.trim().length > 0),
+        choices: d.choices?.map((c) => ({
+          ...c,
+          variableChanges: c.variableChanges?.filter((v) => v.variable.trim().length > 0),
+        })),
+      })),
+      appearCondition:
+        npc.appearCondition && npc.appearCondition.variable.trim()
+          ? {
+              ...npc.appearCondition,
+              variable: npc.appearCondition.variable.trim(),
+            }
+          : null,
+    };
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      npcs: {
+        ...(project.npcs ?? {}),
+        [normalizedNpc.id]: normalizedNpc,
+      },
+    };
+    persistProject(nextProject);
+    set({ project: nextProject });
+  },
+
+  deleteNpc: (npcId) => {
+    const { project, runtime, editorTool, selectedEditorEventId } = get();
+    if (!project.npcs?.[npcId]) return;
+
+    const nextNpcs = { ...project.npcs };
+    delete nextNpcs[npcId];
+
+    const targetCellId = `npc:${npcId}`;
+    const scrubGrid = (grid: CellId[][]) =>
+      grid.map((row) => row.map((c) => (c === targetCellId ? 'floor' : c)));
+
+    const nextFloors = project.floors.map((f) => ({
+      ...f,
+      grid: scrubGrid(f.grid),
+    }));
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      npcs: nextNpcs,
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+
+    const nextRuntimeGrids: Record<number, CellId[][]> = {};
+    for (const [fNum, grid] of Object.entries(runtime.floorGrids)) {
+      nextRuntimeGrids[Number(fNum)] = scrubGrid(grid);
+    }
+
+    set({
+      project: nextProject,
+      runtime: { ...runtime, floorGrids: nextRuntimeGrids },
+      selectedEditorEventId: selectedEditorEventId === npcId ? null : selectedEditorEventId,
+      editorTool:
+        editorTool.kind === 'paint' && editorTool.cellId === targetCellId
+          ? { kind: 'paint', cellId: 'floor' }
+          : editorTool,
+    });
+  },
+
+  upsertVariable: (variable, previousName) => {
+    const { project, runtime } = get();
+    const cleanName = variable.name.trim();
+    if (!cleanName) return;
+
+    const existing = [...(project.variables ?? [])];
+    const matchKey = previousName?.trim() || cleanName;
+    const idx = existing.findIndex((v) => v.name === matchKey);
+
+    const nextEntry: VariableDef = {
+      name: cleanName,
+      initialValue: Number.isFinite(variable.initialValue) ? variable.initialValue : 0,
+      ...(variable.description?.trim() ? { description: variable.description.trim() } : {}),
+    };
+
+    if (idx >= 0) {
+      existing[idx] = nextEntry;
+    } else {
+      existing.push(nextEntry);
+    }
+
+    // Deduplicate if renamed onto an existing variable name
+    const deduped: VariableDef[] = [];
+    const seen = new Set<string>();
+    for (const v of existing) {
+      if (seen.has(v.name)) continue;
+      seen.add(v.name);
+      deduped.push(v);
+    }
+
+    // If renamed, propagate rename to NPC appearConditions and dialogue variableChanges
+    let nextNpcs = project.npcs;
+    if (previousName && previousName.trim() && previousName.trim() !== cleanName && project.npcs) {
+      const oldName = previousName.trim();
+      const updatedNpcs: Record<string, NpcDef> = {};
+      for (const [id, npc] of Object.entries(project.npcs)) {
+        updatedNpcs[id] = {
+          ...npc,
+          appearCondition:
+            npc.appearCondition && npc.appearCondition.variable === oldName
+              ? { ...npc.appearCondition, variable: cleanName }
+              : npc.appearCondition,
+          dialogues: npc.dialogues?.map((d) => ({
+            ...d,
+            variableChanges: d.variableChanges?.map((vc) =>
+              vc.variable === oldName ? { ...vc, variable: cleanName } : vc,
+            ),
+            choices: d.choices?.map((c) => ({
+              ...c,
+              variableChanges: c.variableChanges?.map((vc) =>
+                vc.variable === oldName ? { ...vc, variable: cleanName } : vc,
+              ),
+            })),
+          })),
+        };
+      }
+      nextNpcs = updatedNpcs;
+    }
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      ...(nextNpcs ? { npcs: nextNpcs } : {}),
+      variables: deduped,
+    };
+    persistProject(nextProject);
+
+    // Sync live runtime variables if not yet set or renamed
+    const nextRtVars = { ...(runtime.variables ?? {}) };
+    if (previousName && previousName.trim() && previousName.trim() !== cleanName) {
+      const oldVal = nextRtVars[previousName.trim()];
+      delete nextRtVars[previousName.trim()];
+      nextRtVars[cleanName] = typeof oldVal === 'number' ? oldVal : nextEntry.initialValue;
+    } else if (typeof nextRtVars[cleanName] !== 'number') {
+      nextRtVars[cleanName] = nextEntry.initialValue;
+    }
+
+    set({
+      project: nextProject,
+      runtime: { ...runtime, variables: nextRtVars },
+    });
+  },
+
+  deleteVariable: (name) => {
+    const { project, runtime } = get();
+    const target = name.trim();
+    const nextVars = (project.variables ?? []).filter((v) => v.name !== target);
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      variables: nextVars,
+    };
+    persistProject(nextProject);
+    const nextRtVars = { ...(runtime.variables ?? {}) };
+    delete nextRtVars[target];
+    set({
+      project: nextProject,
+      runtime: { ...runtime, variables: nextRtVars },
     });
   },
 

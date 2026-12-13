@@ -109,13 +109,79 @@ export interface IronGateDef {
   condition: GateCondition;
 }
 
+/** 變量定義（專案預設的 [變量名稱] 與初始 [變量數值]） */
+export interface VariableDef {
+  name: string;
+  initialValue: number;
+  description?: string;
+}
+
+/** 變量增減動作 */
+export interface VariableChange {
+  variable: string;
+  op: 'add' | 'set';
+  amount: number;
+}
+
+/** 對話互動選項 */
+export interface DialogueChoice {
+  id: string;
+  label: string;
+  variableChanges?: VariableChange[];
+  responseText?: string;
+  /** 指定跳轉至第幾段對話（0-based）；未指定時繼續下一段 */
+  nextLineIndex?: number | null;
+  /** 若為 true，選擇後直接結束事件對話 */
+  endDialogue?: boolean;
+}
+
+/** 單段對話內容 */
+export interface DialogueEntry {
+  id: string;
+  speaker?: string;
+  text: string;
+  variableChanges?: VariableChange[];
+  choices?: DialogueChoice[];
+}
+
+/** NPC / 空白事件的條件現身設定（例如 [變量名稱001] >= 5） */
+export interface EventAppearCondition {
+  variable: string;
+  operator: 'gte' | 'lte' | 'eq' | 'gt' | 'lt';
+  value: number;
+}
+
 export interface NpcDef {
   id: string;
   name: string;
   spriteKey: string;
+  /** 'npc' = 實體 NPC（碰觸觸發）；'blank_event' = 空白事件（遊玩時隱藏，踩中觸發） */
+  eventKind?: 'npc' | 'blank_event';
   dialogue: string;
+  /** 獨立事件多段對話、選項與變量增減 */
+  dialogues?: DialogueEntry[];
   flagToSet: string;
   disappearAfterTalk?: boolean;
+  /** 條件現身：未達成前於遊玩模式中隱藏且不阻擋；達成後即時現身 */
+  appearCondition?: EventAppearCondition | null;
+}
+
+export interface ActiveEventSession {
+  floor: number;
+  pos: GridPos;
+  facing: Direction;
+  npcId: string;
+  npcName: string;
+  spriteKey: string;
+  eventKind: 'npc' | 'blank_event';
+  dialogues: DialogueEntry[];
+  currentIndex: number;
+  choiceResponseText: string | null;
+  pendingNextIndex: number | 'end' | null;
+  appliedEntryIds: string[];
+  varChangeLogs: string[];
+  appearedNotices: string[];
+  heroSteppedOn: boolean;
 }
 
 export type EndingType = 'normal_end' | 'true_end';
@@ -200,6 +266,8 @@ export interface TowerProjectData {
   items: Record<string, ItemDef>;
   gates?: Record<string, IronGateDef>;
   npcs?: Record<string, NpcDef>;
+  /** 專案自訂變量清單（[變量名稱] 與初始 [變量數值]） */
+  variables?: VariableDef[];
   floors: FloorDef[];
 }
 
@@ -324,8 +392,12 @@ export type AppMode = 'play' | 'editor' | 'manager' | 'cheat';
 
 export type PlayScreen = 'title' | 'playing' | 'exited';
 
+export type IndependentEventTemplate = 'npc_jack' | 'npc_prisoner' | 'blank_event';
+
 export type EditorToolMode =
   | { kind: 'paint'; cellId: CellId }
+  | { kind: 'place_event_template'; template: IndependentEventTemplate }
+  | { kind: 'edit_event' }
   | { kind: 'set_start' }
   | { kind: 'set_up_stair' }
   | { kind: 'set_down_stair' };

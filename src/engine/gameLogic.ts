@@ -24,6 +24,7 @@ import {
   getEffectiveHeroCrit,
   normalizeWeakenLevel,
 } from './combat';
+import { isNpcVisible } from './events';
 import { applyAutoOpenIronGates } from './gates';
 import { generateRandomTower } from './randomTower';
 import { getDoorKeyLabel, isWallCellId, resolveCell } from './tileResolver';
@@ -187,6 +188,14 @@ export function createInitialRuntime(
     }
   }
 
+  const initialVariables: Record<string, number> = {};
+  for (const v of project.variables ?? []) {
+    const trimmed = v.name.trim();
+    if (trimmed) {
+      initialVariables[trimmed] = v.initialValue;
+    }
+  }
+
   return {
     hero: {
       ...heroStats,
@@ -206,7 +215,7 @@ export function createInitialRuntime(
     status: 'playing',
     endingType: undefined,
     flags: {},
-    variables: {},
+    variables: initialVariables,
     openedGates: [],
     isTestSession: Boolean(overrides?.isTestSession),
     lastMessage: overrides?.isTestSession
@@ -314,7 +323,7 @@ function normalizePoisonLevel(statuses?: { poisonLevel?: number; poisoned?: bool
   return statuses?.poisoned ? 1 : 0;
 }
 
-function applyPoisonStep(
+export function applyPoisonStep(
   outcome: MoveOutcome,
   project: TowerProjectData,
   prevPoisonLevel: 0 | 1 | 2 | 3,
@@ -469,17 +478,34 @@ export function attemptMove(
     };
   }
 
-  // Story / Captive NPC (e.g. 25F imprisoned sage)
+  // Story / Independent NPC or Blank Event
   if (resolved.kind === 'npc') {
     const { npc } = resolved;
+    // If appearCondition is not yet satisfied, the NPC/event is completely hidden — walk through like floor!
+    if (!isNpcVisible(npc, runtime)) {
+      return applyPoisonStep(
+        {
+          runtime: {
+            ...runtime,
+            hero: { ...runtime.hero, pos: { x: nx, y: ny }, facing, statuses: heroStatuses },
+          },
+        },
+        project,
+        prevPoisonLevel,
+      );
+    }
+
     const nextGrid = cloneGrid(currentGrid);
     if (npc.disappearAfterTalk !== false) {
       nextGrid[ny][nx] = 'floor';
     }
-    const nextFlags = {
-      ...(runtime.flags ?? {}),
-      [npc.flagToSet]: true,
-    };
+    const nextFlags =
+      npc.flagToSet && npc.flagToSet.trim()
+        ? {
+            ...(runtime.flags ?? {}),
+            [npc.flagToSet.trim()]: true,
+          }
+        : runtime.flags;
 
     const baseRt: GameRuntimeState = {
       ...runtime,
@@ -489,12 +515,15 @@ export function attemptMove(
       },
       hero: {
         ...runtime.hero,
-        pos: npc.disappearAfterTalk !== false ? { x: nx, y: ny } : runtime.hero.pos,
+        pos:
+          npc.eventKind === 'blank_event' || npc.disappearAfterTalk !== false
+            ? { x: nx, y: ny }
+            : runtime.hero.pos,
         facing,
         statuses: heroStatuses,
       },
       flags: nextFlags,
-      lastMessage: nextMsg(npc.dialogue, 'success'),
+      lastMessage: nextMsg(npc.dialogue || `觸發事件【${npc.name}】`, 'success'),
     };
 
     const gateCheck = applyAutoOpenIronGates(baseRt, project);
@@ -507,7 +536,7 @@ export function attemptMove(
       {
         runtime: {
           ...gateCheck.runtime,
-          lastMessage: nextMsg(`${npc.dialogue}${gateNotice}`, 'success'),
+          lastMessage: nextMsg(`${npc.dialogue || `觸發事件【${npc.name}】`}${gateNotice}`, 'success'),
         },
         effect: nextEffect(
           runtime.currentFloor,

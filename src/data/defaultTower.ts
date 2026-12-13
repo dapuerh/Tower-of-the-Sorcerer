@@ -19,6 +19,7 @@ const CELL_TOKEN_MAP: Record<string, CellId> = {
   I: 'gate_iron',
   N: 'npc:sage_25',
   J: 'npc:jack',
+  K: 'npc:jack_25',
   // Special tools & items on 0F
   y: 'item:key_yellow',
   b: 'item:key_blue',
@@ -200,7 +201,7 @@ export function createDefaultTowerProject(): TowerProjectData {
       'W . . . . . . . . . . . . . W',
       'W W . W W W . W W W Y W W . W',
       'W . . . W . . . W . . . W . W',
-      'W . . . W . . . W . N . W . W',
+      'W . K . W . . . W . N . W . W',
       'W . . . W . . . W . . . W . W',
       'W W . W W W . W W W W W W . W',
       'W . . . . . . . . . . . . . W',
@@ -337,24 +338,115 @@ export function createDefaultTowerProject(): TowerProjectData {
         },
       },
     },
+    variables: [
+      {
+        name: '變量名稱001',
+        initialValue: 0,
+        description: '當數值達到 5 或以上時，將觸發 25/F 傑克現身',
+      },
+    ],
     npcs: {
       sage_25: {
         id: 'sage_25',
         name: '神秘賢者',
         spriteKey: 'npc_prisoner',
+        eventKind: 'npc',
         dialogue:
           '感謝你救出我！記住：打倒最頂層的【終焉魔王】後，0F 地面層東側通往最底層隱藏地牢的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！',
+        dialogues: [
+          {
+            id: 'dlg_sage25_1',
+            speaker: '神秘賢者',
+            text: '感謝你救出我！記住：打倒最頂層的【終焉魔王】後，0F 地面層東側通往最底層隱藏地牢的隱藏下樓梯將會顯現，真正的幕後主宰正潛伏在深淵之下！',
+          },
+        ],
         flagToSet: 'saved_npc_25',
         disappearAfterTalk: true,
       },
       jack: {
         id: 'jack',
-        name: '傑克',
+        name: '0/F 傑克',
         spriteKey: 'npc_jack',
+        eventKind: 'npc',
         dialogue:
           '傑克：「嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒最頂層黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（最底層）的隱藏樓梯喔！」',
+        dialogues: [
+          {
+            id: 'dlg_jack_1',
+            speaker: '0/F 傑克',
+            text: '嗨，勇者！我是傑克。傳說 25F 關著一位神秘賢者，若能先救出他再打倒最頂層黑曜石王座上的終焉魔王，0F 地面層東側就會浮現通往熔岩深淵（最底層）的隱藏樓梯喔！',
+          },
+          {
+            id: 'dlg_jack_2',
+            speaker: '0/F 傑克',
+            text: '另外，聽說只要【變量名稱001】達到 5 或以上，我就能在 25/F 現身協助你。要現在聊聊嗎？',
+            choices: [
+              {
+                id: 'choice_jack_1',
+                label: '與傑克深入交流（變量名稱001 +1）',
+                variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 1 }],
+                responseText: '傑克：「太棒了！我們的默契又提升了一點！」',
+                endDialogue: true,
+              },
+              {
+                id: 'choice_jack_2',
+                label: '約定在 25/F 會合（變量名稱001 +5）',
+                variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 5 }],
+                responseText: '傑克：「一言為定！我這就先一步前往 25/F 等你！」',
+                endDialogue: true,
+              },
+              {
+                id: 'choice_jack_3',
+                label: '先去探索魔塔',
+                responseText: '傑克：「祝你好運，勇者！」',
+                endDialogue: true,
+              },
+            ],
+          },
+        ],
         flagToSet: 'met_npc_jack',
         disappearAfterTalk: false,
+      },
+      jack_25: {
+        id: 'jack_25',
+        name: '25/F 傑克',
+        spriteKey: 'npc_jack',
+        eventKind: 'npc',
+        dialogue:
+          '25/F 傑克：「太好了！你的【變量名稱001】已達到 5 以上，終於在 25/F 與我相會了！」',
+        dialogues: [
+          {
+            id: 'dlg_jack25_1',
+            speaker: '25/F 傑克',
+            text: '太好了！你的【變量名稱001】已經達到 5 或以上，我如約在 25/F 現身與你會合！',
+          },
+          {
+            id: 'dlg_jack25_2',
+            speaker: '25/F 傑克',
+            text: '這一層右側房間關著神秘賢者，記得救出他再去挑戰最頂層的魔王喔！',
+            choices: [
+              {
+                id: 'choice_jack25_1',
+                label: '記住情報（變量名稱001 +1）',
+                variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 1 }],
+                responseText: '25/F 傑克：「很好，繼續向塔頂邁進吧！」',
+                endDialogue: true,
+              },
+              {
+                id: 'choice_jack25_2',
+                label: '謝謝你，傑克',
+                endDialogue: true,
+              },
+            ],
+          },
+        ],
+        flagToSet: 'met_jack_25',
+        disappearAfterTalk: false,
+        appearCondition: {
+          variable: '變量名稱001',
+          operator: 'gte',
+          value: 5,
+        },
       },
     },
     items: {

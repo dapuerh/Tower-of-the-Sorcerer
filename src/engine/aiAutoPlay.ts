@@ -7,6 +7,7 @@ import {
   LIFE_DRAIN_CHANCE,
   normalizeWeakenLevel,
 } from './combat';
+import { isNpcVisible } from './events';
 import { getPoisonStage, getShopCost } from './gameLogic';
 import { resolveCell } from './tileResolver';
 import type {
@@ -397,7 +398,7 @@ function runFloorDijkstra(
         curR.kind === 'stairs_up' ||
         curR.kind === 'stairs_down' ||
         curR.kind === 'npc_shop' ||
-        curR.kind === 'npc' ||
+        (curR.kind === 'npc' && curR.npc.eventKind !== 'blank_event' && isNpcVisible(curR.npc, runtime)) ||
         curR.kind === 'monster'
       ) {
         continue;
@@ -415,7 +416,12 @@ function runFloorDijkstra(
       if (r.kind === 'wall' || r.kind === 'unknown' || r.kind === 'iron_gate' || r.kind === 'door') {
         continue;
       }
-      if (r.kind === 'npc' && (r.npc.disappearAfterTalk === false || runtime.flags?.[r.npc.flagToSet])) {
+      if (
+        r.kind === 'npc' &&
+        r.npc.eventKind !== 'blank_event' &&
+        isNpcVisible(r.npc, runtime) &&
+        (r.npc.disappearAfterTalk === false || (r.npc.flagToSet && runtime.flags?.[r.npc.flagToSet]))
+      ) {
         continue;
       }
       if (r.kind === 'monster') {
@@ -480,7 +486,9 @@ function runFloorDijkstra(
         curResolved.kind === 'stairs_up' ||
         curResolved.kind === 'stairs_down' ||
         curResolved.kind === 'npc_shop' ||
-        curResolved.kind === 'npc'
+        (curResolved.kind === 'npc' &&
+          curResolved.npc.eventKind !== 'blank_event' &&
+          isNpcVisible(curResolved.npc, runtime))
       ) {
         continue;
       }
@@ -497,7 +505,12 @@ function runFloorDijkstra(
       const r = resolveCell(cell, project);
       if (r.kind === 'wall' || r.kind === 'unknown' || r.kind === 'iron_gate') continue;
 
-      if (r.kind === 'npc' && (r.npc.disappearAfterTalk === false || runtime.flags?.[r.npc.flagToSet])) {
+      if (
+        r.kind === 'npc' &&
+        r.npc.eventKind !== 'blank_event' &&
+        isNpcVisible(r.npc, runtime) &&
+        (r.npc.disappearAfterTalk === false || (r.npc.flagToSet && runtime.flags?.[r.npc.flagToSet]))
+      ) {
         continue;
       }
 
@@ -638,7 +651,13 @@ function evaluateFreeClusterBehind(
         topItemPriority = shopReadyValue;
         bestLabel = '金幣商店';
       }
-    } else if (r.kind === 'npc' && !runtime.flags?.[r.npc.flagToSet] && r.npc.disappearAfterTalk !== false) {
+    } else if (
+      r.kind === 'npc' &&
+      r.npc.eventKind !== 'blank_event' &&
+      isNpcVisible(r.npc, runtime) &&
+      !runtime.flags?.[r.npc.flagToSet] &&
+      r.npc.disappearAfterTalk !== false
+    ) {
       hasNpc = true;
       strategicValue += 4000;
       topItemPriority = 4000;
@@ -667,7 +686,12 @@ function evaluateFreeClusterBehind(
         }
         continue;
       }
-      if (nr.kind === 'npc' && (nr.npc.disappearAfterTalk === false || runtime.flags?.[nr.npc.flagToSet])) {
+      if (
+        nr.kind === 'npc' &&
+        nr.npc.eventKind !== 'blank_event' &&
+        isNpcVisible(nr.npc, runtime) &&
+        (nr.npc.disappearAfterTalk === false || (nr.npc.flagToSet && runtime.flags?.[nr.npc.flagToSet]))
+      ) {
         continue;
       }
 
@@ -920,7 +944,13 @@ function analyzeFloorObjectives(
       }
       continue;
     }
-    if (r.kind === 'npc' && !runtime.flags?.[r.npc.flagToSet] && r.npc.disappearAfterTalk !== false) {
+    if (
+      r.kind === 'npc' &&
+      r.npc.eventKind !== 'blank_event' &&
+      isNpcVisible(r.npc, runtime) &&
+      !runtime.flags?.[r.npc.flagToSet] &&
+      r.npc.disappearAfterTalk !== false
+    ) {
       if (!npcNode || node.steps < npcNode.steps) npcNode = node;
       candidates.push({
         floor: floorNum,
@@ -989,7 +1019,13 @@ function analyzeFloorObjectives(
     if (r.kind === 'npc_shop') {
       if (!shopNode || node.cost < shopNode.cost) shopNode = node;
     }
-    if (r.kind === 'npc' && !runtime.flags?.[r.npc.flagToSet] && r.npc.disappearAfterTalk !== false) {
+    if (
+      r.kind === 'npc' &&
+      r.npc.eventKind !== 'blank_event' &&
+      isNpcVisible(r.npc, runtime) &&
+      !runtime.flags?.[r.npc.flagToSet] &&
+      r.npc.disappearAfterTalk !== false
+    ) {
       if (!npcNode || node.cost < npcNode.cost) npcNode = node;
     }
     if (r.kind === 'item' && r.item.effect.curePoison) {
@@ -1008,7 +1044,11 @@ function analyzeFloorObjectives(
     const isValuableTarget =
       r.kind === 'item' ||
       r.kind === 'npc_shop' ||
-      (r.kind === 'npc' && !runtime.flags?.[r.npc.flagToSet] && r.npc.disappearAfterTalk !== false) ||
+      (r.kind === 'npc' &&
+        r.npc.eventKind !== 'blank_event' &&
+        isNpcVisible(r.npc, runtime) &&
+        !runtime.flags?.[r.npc.flagToSet] &&
+        r.npc.disappearAfterTalk !== false) ||
       r.kind === 'door' ||
       r.kind === 'monster';
     if (!isValuableTarget) continue;
