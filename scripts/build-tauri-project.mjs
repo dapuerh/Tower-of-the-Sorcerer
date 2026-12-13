@@ -42,11 +42,11 @@ const distTauriDir = path.join(projectRoot, 'dist-tauri');
 
 fs.rmSync(distTauriDir, { recursive: true, force: true });
 
-const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+const viteBin = path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js');
 console.log(`[build:tauri-web] Building Standard Edition for project: ${projectId}`);
 console.log(`[build:tauri-web] Source JSON: ${path.relative(projectRoot, sourceJsonPath)}`);
 
-execFileSync(npxCmd, ['vite', 'build'], {
+execFileSync(process.execPath, [viteBin, 'build'], {
   cwd: projectRoot,
   stdio: 'inherit',
   env: {

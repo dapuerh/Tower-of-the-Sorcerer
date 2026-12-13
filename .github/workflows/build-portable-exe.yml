@@ -66,8 +66,10 @@ jobs:
           foreach ($projId in $targets) {
             Write-Host "=== Building Tauri Portable .exe for $projId ==="
             node scripts/build-tauri-project.mjs --project $projId
+            if ($LASTEXITCODE -ne 0) { throw "build-tauri-project.mjs failed for $projId" }
             (Get-Item "src-tauri/src/lib.rs").LastWriteTime = Get-Date
             npx tauri build --no-bundle
+            if ($LASTEXITCODE -ne 0) { throw "tauri build failed for $projId" }
 
             $slug = $projId
             if ($projId -match "^play[-_]?(\d+)$") {
