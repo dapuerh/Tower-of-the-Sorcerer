@@ -132,13 +132,15 @@ export function StartScreen() {
         {/* Tower Metadata Chips */}
         <div className="relative flex flex-wrap items-center justify-center gap-2 text-[11px]">
           <span className="rounded-full border border-[#39455c] bg-[#141923] px-3 py-1 font-mono-num text-[#c7d0df]">
-            0 - 50 層 Roguelike
+            {project.config.randomMode !== false
+              ? '0 - 50 層 Roguelike'
+              : `固定樓層版 · 共 ${project.floors.length} 層`}
           </span>
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 font-semibold ${
               project.config.randomMode !== false
                 ? 'border-[#4a74a8]/60 bg-[#152236] text-[#9ec4f0]'
-                : 'border-[#5a503a] bg-[#211c13] text-[#e8c67c]'
+                : 'border-[#44b878]/60 bg-[#142c22] text-[#7fe3ab]'
             }`}
           >
             {project.config.randomMode !== false ? (
@@ -149,57 +151,59 @@ export function StartScreen() {
             ) : (
               <>
                 <Sparkles className="h-3 w-3" />
-                固定地圖模式
+                固定樓層版本
               </>
             )}
           </span>
         </div>
 
-        {/* Difficulty Selector */}
-        <div
-          id="difficulty-selector"
-          className="relative flex w-full max-w-[360px] flex-col gap-2 rounded-lg border border-[#323b4d] bg-[#10141d]/90 p-3"
-        >
-          <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#b8c2d6]">
-            <span>選擇難度</span>
-            <span className={DIFFICULTY_META[selectedDifficulty].accentClass}>
-              {DIFFICULTY_META[selectedDifficulty].tagline}
-            </span>
+        {/* Difficulty Selector (Roguelike Mode only) */}
+        {project.config.randomMode !== false && (
+          <div
+            id="difficulty-selector"
+            className="relative flex w-full max-w-[360px] flex-col gap-2 rounded-lg border border-[#323b4d] bg-[#10141d]/90 p-3"
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-[#b8c2d6]">
+              <span>選擇難度</span>
+              <span className={DIFFICULTY_META[selectedDifficulty].accentClass}>
+                {DIFFICULTY_META[selectedDifficulty].tagline}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                id="btn-difficulty-easy"
+                type="button"
+                onClick={() => setSelectedDifficulty('easy')}
+                aria-pressed={selectedDifficulty === 'easy'}
+                className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
+                  selectedDifficulty === 'easy'
+                    ? 'border-[#4ea8e0] bg-[#13293d] text-[#9ad4ff] shadow-[0_0_12px_rgba(78,168,224,0.28)]'
+                    : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#3e5a78] hover:text-[#cfe7ff]'
+                }`}
+              >
+                <Feather className="h-3.5 w-3.5" />
+                簡單
+              </button>
+              <button
+                id="btn-difficulty-normal"
+                type="button"
+                onClick={() => setSelectedDifficulty('normal')}
+                aria-pressed={selectedDifficulty === 'normal'}
+                className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
+                  selectedDifficulty === 'normal'
+                    ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0] shadow-[0_0_12px_rgba(75,168,119,0.28)]'
+                    : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#46526b] hover:text-[#dce3f0]'
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                一般
+              </button>
+            </div>
+            <p className="text-left text-[11px] leading-relaxed text-[#9ca7bc]">
+              {DIFFICULTY_META[selectedDifficulty].detail}
+            </p>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              id="btn-difficulty-easy"
-              type="button"
-              onClick={() => setSelectedDifficulty('easy')}
-              aria-pressed={selectedDifficulty === 'easy'}
-              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
-                selectedDifficulty === 'easy'
-                  ? 'border-[#4ea8e0] bg-[#13293d] text-[#9ad4ff] shadow-[0_0_12px_rgba(78,168,224,0.28)]'
-                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#3e5a78] hover:text-[#cfe7ff]'
-              }`}
-            >
-              <Feather className="h-3.5 w-3.5" />
-              簡單
-            </button>
-            <button
-              id="btn-difficulty-normal"
-              type="button"
-              onClick={() => setSelectedDifficulty('normal')}
-              aria-pressed={selectedDifficulty === 'normal'}
-              className={`flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-xs font-bold tracking-wider transition-all ${
-                selectedDifficulty === 'normal'
-                  ? 'border-[#4ba877] bg-[#163126] text-[#9cf2c0] shadow-[0_0_12px_rgba(75,168,119,0.28)]'
-                  : 'border-[#2e3647] bg-[#161b26] text-[#909bb0] hover:border-[#46526b] hover:text-[#dce3f0]'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              一般
-            </button>
-          </div>
-          <p className="text-left text-[11px] leading-relaxed text-[#9ca7bc]">
-            {DIFFICULTY_META[selectedDifficulty].detail}
-          </p>
-        </div>
+        )}
 
         {/* Main Menu Action Buttons */}
         <div className="relative flex w-full max-w-[300px] flex-col gap-2.5">
@@ -210,7 +214,9 @@ export function StartScreen() {
             className="rpg-btn-gold flex w-full items-center justify-center gap-2.5 rounded-lg px-5 py-3 text-sm font-bold tracking-wider shadow-lg transition-transform active:scale-[0.98]"
           >
             <Play className="h-4 w-4 fill-current" />
-            開始遊戲（{DIFFICULTY_META[selectedDifficulty].label}）
+            {project.config.randomMode !== false
+              ? `開始遊戲（${DIFFICULTY_META[selectedDifficulty].label}）`
+              : '開始遊戲'}
           </button>
 
           <button
@@ -226,18 +232,20 @@ export function StartScreen() {
             </span>
           </button>
 
-          <button
-            id="btn-title-seed"
-            type="button"
-            onClick={() => {
-              setSeedError(null);
-              setSeedModalOpen(true);
-            }}
-            className="rpg-btn flex w-full items-center justify-center gap-2.5 rounded-lg border-[#3a4a63] px-5 py-3 text-sm font-bold tracking-wider text-[#cfe2ff] hover:border-[#6285bd] transition-transform active:scale-[0.98]"
-          >
-            <Hash className="h-4 w-4 text-[#9ec4f0]" />
-            輸入生成碼
-          </button>
+          {project.config.randomMode !== false && (
+            <button
+              id="btn-title-seed"
+              type="button"
+              onClick={() => {
+                setSeedError(null);
+                setSeedModalOpen(true);
+              }}
+              className="rpg-btn flex w-full items-center justify-center gap-2.5 rounded-lg border-[#3a4a63] px-5 py-3 text-sm font-bold tracking-wider text-[#cfe2ff] hover:border-[#6285bd] transition-transform active:scale-[0.98]"
+            >
+              <Hash className="h-4 w-4 text-[#9ec4f0]" />
+              輸入生成碼
+            </button>
+          )}
 
           <button
             id="btn-title-exit"

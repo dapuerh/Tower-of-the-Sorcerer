@@ -258,9 +258,31 @@ export interface FloorDef {
   hiddenDownStairCondition?: GateCondition;
 }
 
+export type TowerProjectMode = 'fixed' | 'roguelike';
+
+export interface ProjectEntryMeta {
+  /** 專案文件識別碼，例如 play01、roguelike01 */
+  id: string;
+  /** 專案版本類型（建立後鎖定不可於編輯頁切換） */
+  mode: TowerProjectMode;
+  /** GitHub Pages 公開路徑代碼，例如 play-01、roguelike-01 */
+  slug: string;
+  /** 相對於儲存庫根目錄的文件路徑，例如 projedit/play/play01.json */
+  filePath: string;
+  title: string;
+  floorCount: number;
+  updatedAt: string;
+  /** 來源標記（repo = 倉庫內建/已發布, local = 瀏覽器本機暫存） */
+  source?: 'repo' | 'local';
+}
+
 export interface TowerProjectData {
   schemaVersion: number;
   meta: {
+    /** 專案文件 ID（play01、roguelike01 等） */
+    projectId?: string;
+    /** 專案模式（fixed = 固定樓層版本, roguelike = 隨機生成版本；建立後鎖定不可更改） */
+    projectMode?: TowerProjectMode;
     title: string;
     description: string;
     updatedAt: string;

@@ -1,4 +1,4 @@
-import { formatFloorLabel } from './floorLabel';
+import { formatFloorLabel, getProjectMode, isBottomFloor, isTopFloor } from './floorLabel';
 import type {
   CellId,
   Direction,
@@ -104,7 +104,9 @@ export function createInitialRuntime(
   },
 ): GameRuntimeState {
   const difficulty: GameDifficulty = overrides?.difficulty === 'easy' ? 'easy' : 'normal';
+  const projectMode = getProjectMode(project);
   const shouldRandomize =
+    projectMode === 'roguelike' &&
     Boolean(project.config.randomMode) &&
     !overrides?.useFixedMaps &&
     !overrides?.isTestSession;
@@ -113,26 +115,37 @@ export function createInitialRuntime(
   let floorStairs: Record<number, FloorStairPositions> = {};
   let runSeed: string | null = null;
 
+  const targetFloor =
+    overrides?.floorNumber ??
+    (getFloorDef(project, project.config.startFloor)?.floorNumber ?? project.floors[0]?.floorNumber ?? 0);
+
   if (shouldRandomize) {
     const generated = generateRandomTower(project, overrides?.seed, difficulty);
     floorGrids = generated.floorGrids;
     floorStairs = generated.floorStairs;
     runSeed = generated.runSeed;
   } else {
+    const useLazy = project.floors.length > 60;
     for (const f of project.floors) {
-      floorGrids[f.floorNumber] = cloneGrid(f.grid);
       floorStairs[f.floorNumber] = {
         upStairPos: f.upStairPos ? { ...f.upStairPos } : null,
         downStairPos: f.downStairPos ? { ...f.downStairPos } : null,
       };
+      if (
+        !useLazy ||
+        f.floorNumber === targetFloor ||
+        f.floorNumber === project.config.startFloor ||
+        Boolean(f.hiddenDownStairCondition)
+      ) {
+        floorGrids[f.floorNumber] = cloneGrid(f.grid);
+      }
     }
   }
 
-  const targetFloor =
-    overrides?.floorNumber ??
-    (getFloorDef(project, project.config.startFloor)?.floorNumber ?? project.floors[0]?.floorNumber ?? 0);
-
   const floorDef = getFloorDef(project, targetFloor) ?? project.floors[0];
+  if (floorDef && !floorGrids[targetFloor]) {
+    floorGrids[targetFloor] = cloneGrid(floorDef.grid);
+  }
   const stairs = floorStairs[targetFloor];
   const heroStats = cloneHeroStats(overrides?.heroStats ?? project.config.initialHero);
 
@@ -170,14 +183,12 @@ export function createInitialRuntime(
 
   const diffLabel = difficulty === 'easy' ? '簡單' : '一般';
 
-  // 計算除 51 層與隱藏層（<0）外，所有一般樓層怪物之總 EXP，供結局 F~A 等級排名結算
+  // 計算除最頂層與最底層（隱藏層）外，所有一般樓層怪物之總 EXP，供結局 F~A 等級排名結算
   let totalNormalMonsterExp = 0;
-  const hiddenFloorNums = new Set(
-    project.floors.filter((f) => f.hidden || f.floorNumber < 0 || f.floorNumber >= 51).map((f) => f.floorNumber),
-  );
-  for (const [fKey, grid] of Object.entries(floorGrids)) {
-    const fNum = Number(fKey);
-    if (fNum < 0 || fNum >= 51 || hiddenFloorNums.has(fNum)) continue;
+  for (const f of project.floors) {
+    const fNum = f.floorNumber;
+    if (f.hidden || isTopFloor(fNum, projectMode) || isBottomFloor(fNum, projectMode)) continue;
+    const grid = floorGrids[fNum] ?? f.grid;
     for (const row of grid) {
       for (const cell of row) {
         const resolved = resolveCell(cell, project);
@@ -590,7 +601,7 @@ export function attemptMove(
     }
 
     const isHiddenNoExitTarget =
-      targetFloorDef.floorNumber < 0 || Boolean(targetFloorDef.hidden);
+      isBottomFloor(targetFloorDef.floorNumber, project) || Boolean(targetFloorDef.hidden);
     if (isHiddenNoExitTarget) {
       const cleaned = cloneGrid(nextFloorGrids[targetFloorDef.floorNumber]);
       for (let ry = 0; ry < cleaned.length; ry++) {
@@ -641,8 +652,8 @@ export function attemptMove(
           },
           lastMessage: nextMsg(
             isHiddenNoExitTarget
-              ? `已進入 ${formatFloorLabel(targetFloorDef.floorNumber)}（隱藏層），無法再返回地面層或使用傳送功能！`
-              : `抵達 ${formatFloorLabel(targetFloorDef.floorNumber)}`,
+              ? `已進入 ${formatFloorLabel(targetFloorDef.floorNumber, '/F', project)}（隱藏層），無法再返回地面層或使用傳送功能！`
+              : `抵達 ${formatFloorLabel(targetFloorDef.floorNumber, '/F', project)}`,
             isHiddenNoExitTarget ? 'warning' : 'info',
           ),
         },
@@ -935,19 +946,19 @@ export function teleportToFloor(
   project: TowerProjectData,
   targetFloorNumber: number,
 ): GameRuntimeState {
-  if (runtime.currentFloor < 0) {
+  if (isBottomFloor(runtime.currentFloor, project)) {
     return {
       ...runtime,
       lastMessage: nextMsg('已進入最底層，無法使用傳送功能！', 'warning'),
     };
   }
-  if (runtime.currentFloor >= 51) {
+  if (isTopFloor(runtime.currentFloor, project)) {
     return {
       ...runtime,
       lastMessage: nextMsg('最頂層不允許使用傳送功能！', 'warning'),
     };
   }
-  if (targetFloorNumber < 0 || targetFloorNumber > 50) {
+  if (isTopFloor(targetFloorNumber, project) || isBottomFloor(targetFloorNumber, project)) {
     return {
       ...runtime,
       lastMessage: nextMsg('該樓層不允許使用傳送功能！', 'warning'),
@@ -984,7 +995,7 @@ export function teleportToFloor(
       ...runtime.hero,
       pos: { ...landingPos },
     },
-    lastMessage: nextMsg(`透過樓層傳送器抵達 ${formatFloorLabel(floorDef.floorNumber)}`, 'info'),
+    lastMessage: nextMsg(`透過樓層傳送器抵達 ${formatFloorLabel(floorDef.floorNumber, '/F', project)}`, 'info'),
   };
 }
 

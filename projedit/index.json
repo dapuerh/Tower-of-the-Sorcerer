@@ -1,0 +1,25 @@
+{
+  "updatedAt": "2026-12-13T14:26:16.426Z",
+  "projects": [
+    {
+      "id": "play01",
+      "mode": "fixed",
+      "slug": "play-01",
+      "filePath": "projedit/play/play01.json",
+      "title": "魔塔 | 固定樓層版 (play01)",
+      "floorCount": 100,
+      "updatedAt": "2026-12-13T14:25:53.918Z",
+      "source": "repo"
+    },
+    {
+      "id": "roguelike01",
+      "mode": "roguelike",
+      "slug": "roguelike-01",
+      "filePath": "projedit/roguelike/roguelike01.json",
+      "title": "魔塔 | Roguelike 隨機生成版 (roguelike01)",
+      "floorCount": 53,
+      "updatedAt": "2026-12-13T10:04:39.489Z",
+      "source": "repo"
+    }
+  ]
+}

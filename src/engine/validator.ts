@@ -159,9 +159,25 @@ export function validateTowerProject(raw: unknown): ValidationResult {
         : 20,
   };
 
+  const rawMeta = isObject(raw.meta) ? raw.meta : null;
+  const rawProjectMode =
+    rawMeta?.projectMode === 'fixed' || rawMeta?.projectMode === 'roguelike'
+      ? rawMeta.projectMode
+      : typeof config.randomMode === 'boolean'
+        ? config.randomMode
+          ? 'roguelike'
+          : 'fixed'
+        : 'roguelike';
+  const rawProjectId =
+    rawMeta && typeof rawMeta.projectId === 'string' && rawMeta.projectId.trim()
+      ? rawMeta.projectId.trim()
+      : rawProjectMode === 'fixed'
+        ? 'play01'
+        : 'roguelike01';
+
   const normalizedConfig: GameConfig = {
     ...(raw.config as unknown as GameConfig),
-    randomMode: typeof config.randomMode === 'boolean' ? config.randomMode : true,
+    randomMode: rawProjectMode === 'roguelike',
     poison: normalizedPoison,
     combatThresholds: normalizedThresholds,
     shop: isObject(config.shop)
@@ -190,17 +206,16 @@ export function validateTowerProject(raw: unknown): ValidationResult {
 
   const normalized: TowerProjectData = {
     schemaVersion: isFiniteNumber(raw.schemaVersion) ? raw.schemaVersion : 1,
-    meta: isObject(raw.meta)
-      ? {
-          title: typeof raw.meta.title === 'string' ? raw.meta.title : '自訂魔塔專案',
-          description: typeof raw.meta.description === 'string' ? raw.meta.description : '',
-          updatedAt: new Date().toISOString(),
-        }
-      : {
-          title: '自訂魔塔專案',
-          description: '',
-          updatedAt: new Date().toISOString(),
-        },
+    meta: {
+      projectId: rawProjectId,
+      projectMode: rawProjectMode,
+      title: rawMeta && typeof rawMeta.title === 'string' ? rawMeta.title : '自訂魔塔專案',
+      description: rawMeta && typeof rawMeta.description === 'string' ? rawMeta.description : '',
+      updatedAt:
+        rawMeta && typeof rawMeta.updatedAt === 'string'
+          ? rawMeta.updatedAt
+          : new Date().toISOString(),
+    },
     config: normalizedConfig,
     monsters: raw.monsters as Record<string, MonsterDef>,
     items: raw.items as Record<string, ItemDef>,

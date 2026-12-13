@@ -1,4 +1,4 @@
-import { formatFloorLabel } from './floorLabel';
+import { formatFloorLabel, getProjectMode } from './floorLabel';
 import type {
   CellId,
   Direction,
@@ -30,6 +30,10 @@ interface FloorDiffPayload {
 
 interface ShareSavePayloadV1 {
   v: 1;
+  /** 專案模式代碼：f = 固定樓層版本, r = 隨機生成版本（兩者存檔碼嚴格不可互通） */
+  m?: 'f' | 'r';
+  /** 專案文件識別碼（例如 play01、roguelike01） */
+  p?: string;
   /** 後台數值指紋（怪物 / 玩家初始 / 道具 / 商店 / 中毒 / 固定地圖任一變動即失效） */
   h: string;
   /** 隨機生成碼（固定地圖模式為 null） */
@@ -85,7 +89,7 @@ export type DecodeShareCodeResult =
     }
   | {
       ok: false;
-      reason: 'expired' | 'invalid';
+      reason: 'expired' | 'invalid' | 'mode_mismatch';
       message: string;
     };
 
@@ -124,8 +128,8 @@ function hash64Hex(input: string): string {
 
 /**
  * 計算專案後台數值版本指紋：
- * 涵蓋怪物屬性、勇者初始屬性、道具屬性、商店與中毒設定、鐵門閘條件與固定/非隨機樓層配置。
- * 只要後台任一數值調整，此指紋便會變動，先前的存檔碼即判定為「此存檔碼已過期」。
+ * 涵蓋專案模式（固定版／隨機版）、專案 ID、怪物屬性、勇者初始屬性、道具屬性、商店與中毒設定、鐵門閘條件與固定/非隨機樓層配置。
+ * 只要後台任一數值調整，或切換不同版本模式，先前的存檔碼即判定失效。
  */
 export function computeProjectBalanceHash(project: TowerProjectData): string {
   const monsters = Object.values(project.monsters)
@@ -158,7 +162,8 @@ export function computeProjectBalanceHash(project: TowerProjectData): string {
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  const randomMode = project.config.randomMode !== false;
+  const projectMode = getProjectMode(project);
+  const randomMode = projectMode === 'roguelike';
   const floors = [...project.floors]
     .sort((a, b) => a.floorNumber - b.floorNumber)
     .map((f) => ({
@@ -170,6 +175,8 @@ export function computeProjectBalanceHash(project: TowerProjectData): string {
     }));
 
   const canonical = stableStringify({
+    projectMode,
+    projectId: project.meta?.projectId ?? null,
     config: {
       gridWidth: project.config.gridWidth,
       gridHeight: project.config.gridHeight,
@@ -262,7 +269,9 @@ export async function encodeShareSaveCode(
 
   for (const [floorKey, curGrid] of Object.entries(runtime.floorGrids)) {
     const floorNum = Number(floorKey);
-    const baseGrid = baseRuntime.floorGrids[floorNum];
+    const baseGrid =
+      baseRuntime.floorGrids[floorNum] ??
+      project.floors.find((fl) => fl.floorNumber === floorNum)?.grid;
     if (!curGrid || !baseGrid) continue;
 
     const cleared: number[] = [];
@@ -306,6 +315,8 @@ export async function encodeShareSaveCode(
   const facingIdx = Math.max(0, FACING_LIST.indexOf(runtime.hero.facing));
   const payload: ShareSavePayloadV1 = {
     v: 1,
+    m: getProjectMode(project) === 'fixed' ? 'f' : 'r',
+    ...(project.meta?.projectId ? { p: project.meta.projectId } : {}),
     h: balanceHash,
     s: runtime.runSeed ?? null,
     d: DIFF_TO_CODE[difficulty] ?? 'n',
@@ -441,6 +452,16 @@ export async function decodeShareSaveCode(
     };
   }
 
+  // 嚴格隔離固定樓層版本與隨機生成版本的存檔碼（不可互通！）
+  const expectedModeCode = getProjectMode(project) === 'fixed' ? 'f' : 'r';
+  if (parsed.m && parsed.m !== expectedModeCode) {
+    return {
+      ok: false,
+      reason: 'mode_mismatch',
+      message: '存檔碼版本不符：固定樓層版本與隨機生成版本的存檔碼不可互通！',
+    };
+  }
+
   // 後台數值版本指紋校驗：只要怪物/玩家/道具/設定等有更新，舊存檔碼即失效！
   const currentHash = computeProjectBalanceHash(project);
   if (parsed.h !== currentHash) {
@@ -472,10 +493,20 @@ export async function decodeShareSaveCode(
     floorGrids[Number(fk)] = grid.map((row) => [...row]);
   }
 
+  const ensureFloorGrid = (floorNum: number): CellId[][] | null => {
+    if (floorGrids[floorNum]) return floorGrids[floorNum];
+    const def = project.floors.find((fl) => fl.floorNumber === floorNum);
+    if (!def) return null;
+    floorGrids[floorNum] = def.grid.map((row) => [...row]);
+    return floorGrids[floorNum];
+  };
+
+  ensureFloorGrid(parsed.f);
+
   if (parsed.df) {
     for (const [fk, diff] of Object.entries(parsed.df)) {
       const floorNum = Number(fk);
-      const targetGrid = floorGrids[floorNum];
+      const targetGrid = ensureFloorGrid(floorNum);
       if (!targetGrid) continue;
       if (Array.isArray(diff.c)) {
         for (const idx of diff.c) {
@@ -562,7 +593,7 @@ export async function decodeShareSaveCode(
     },
     lastMessage: {
       id: Date.now(),
-      text: `已透過分享存檔碼還原進度（${formatFloorLabel(parsed.f)} · ${diffLabel}難度${parsed.s ? ` · ${parsed.s}` : ''}）！`,
+      text: `已透過分享存檔碼還原進度（${formatFloorLabel(parsed.f, '/F', project)} · ${diffLabel}難度${parsed.s ? ` · ${parsed.s}` : ''}）！`,
       tone: 'success',
     },
   };

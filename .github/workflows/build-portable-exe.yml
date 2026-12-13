@@ -1,0 +1,97 @@
+name: Build Portable Windows EXE (Tauri)
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "專案 ID（例如 play01、roguelike01，或填 all 打包所有專案）"
+        required: true
+        default: "all"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-portable-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install Tauri CLI
+        run: npm install --no-save @tauri-apps/cli@2
+
+      - name: Build Tauri Portable .exe for requested project(s)
+        shell: pwsh
+        env:
+          INPUT_PROJECT_ID: ${{ github.event.inputs.project_id }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "release-exes" | Out-Null
+
+          $targets = @()
+          if ($env:INPUT_PROJECT_ID -eq "all" -or [string]::IsNullOrWhiteSpace($env:INPUT_PROJECT_ID)) {
+            if (Test-Path "projedit/play") {
+              $targets += Get-ChildItem "projedit/play/*.json" | ForEach-Object { $_.BaseName }
+            }
+            if (Test-Path "projedit/roguelike") {
+              $targets += Get-ChildItem "projedit/roguelike/*.json" | ForEach-Object { $_.BaseName }
+            }
+          } else {
+            $targets += $env:INPUT_PROJECT_ID.Trim().ToLower()
+          }
+
+          if ($targets.Count -eq 0) {
+            throw "找不到任何 projedit 專案檔案可打包！"
+          }
+
+          foreach ($projId in $targets) {
+            Write-Host "=== Building Tauri Portable .exe for $projId ==="
+            node scripts/build-tauri-project.mjs --project $projId
+            (Get-Item "src-tauri/src/lib.rs").LastWriteTime = Get-Date
+            npx tauri build --no-bundle
+
+            $slug = $projId
+            if ($projId -match "^play[-_]?(\d+)$") {
+              $slug = "play-" + $Matches[1].PadLeft(2, "0")
+            } elseif ($projId -match "^roguelike[-_]?(\d+)$") {
+              $slug = "roguelike-" + $Matches[1].PadLeft(2, "0")
+            }
+
+            $srcExe = "src-tauri/target/release/tower-of-the-sorcerer.exe"
+            if (-not (Test-Path $srcExe)) {
+              throw "Tauri build did not produce $srcExe"
+            }
+            $destExe = "release-exes/Tower-of-the-Sorcerer-$slug-Portable.exe"
+            Copy-Item $srcExe $destExe -Force
+            Write-Host "Built: $destExe"
+          }
+
+      - name: Publish Portable .exe to GitHub Release (portable-exe)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: portable-exe
+          name: "魔塔 | Tower of the Sorcerer — 免安裝版 Portable .exe (Tauri)"
+          body: |
+            此發佈頁包含所有魔塔專案的 **Tauri v2 Windows 單檔免安裝版（Portable `.exe`）**。
+            下載對應的 `Tower-of-the-Sorcerer-<slug>-Portable.exe` 後，無須安裝直接雙擊即可離線遊玩！
+          files: release-exes/*.exe
+          make_latest: true

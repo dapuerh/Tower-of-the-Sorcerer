@@ -82,7 +82,7 @@ export function DeveloperCheatView() {
     applyDeveloperCheat(draft);
     setIsDirty(false);
     setAppliedNotice(
-      `已將參數套用至當前遊戲（${formatFloorLabel(draft.targetFloor, 'F')} · HP ${draft.hp} / ATK ${draft.atk} / DEF ${draft.def} · 暴擊 ${clampCritRate(draft.critRate)}% / ${clampCritDamage(draft.critDamage)}%）！`,
+      `已將參數套用至當前遊戲（${formatFloorLabel(draft.targetFloor, 'F', project)} · HP ${draft.hp} / ATK ${draft.atk} / DEF ${draft.def} · 暴擊 ${clampCritRate(draft.critRate)}% / ${clampCritDamage(draft.critDamage)}%）！`,
     );
     if (switchToPlay) {
       setMode('play');
@@ -327,7 +327,7 @@ export function DeveloperCheatView() {
               >
                 {project.floors.map((f) => (
                   <option key={f.floorNumber} value={f.floorNumber}>
-                    {formatFloorLabel(f.floorNumber, 'F')} · {f.name}
+                    {formatFloorLabel(f.floorNumber, 'F', project)} · {f.name}
                   </option>
                 ))}
               </select>

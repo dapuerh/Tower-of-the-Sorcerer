@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
+  CloudUpload,
   Database,
   FileJson,
+  FolderKanban,
   Gamepad2,
+  HardDriveDownload,
   Image as ImageIcon,
   ListFilter,
   Lock,
   Map as MapIcon,
+  Save,
   Wrench,
 } from 'lucide-react';
 import { DeveloperCheatView } from './components/cheat/DeveloperCheatView';
@@ -16,8 +20,11 @@ import {
   clearDevSessionUnlocked,
   isDevSessionUnlocked,
 } from './components/common/DevPasswordGate';
+import { GithubProjectUploadModal } from './components/common/GithubProjectUploadModal';
 import { JsonIOModal } from './components/common/JsonIOModal';
+import { PortableExeModal } from './components/common/PortableExeModal';
 import { VariableListModal } from './components/common/VariableListModal';
+import { DevProjectHub } from './components/dev/DevProjectHub';
 import { EditorView } from './components/editor/EditorView';
 import { ManagerView } from './components/manager/ManagerView';
 import { AiAutoPlayOverlay } from './components/play/AiAutoPlayOverlay';
@@ -25,13 +32,22 @@ import { PlayView } from './components/play/PlayView';
 import { SaveLoadModal } from './components/play/SaveLoadModal';
 import { ShopModal } from './components/play/ShopModal';
 import { TeleporterModal } from './components/play/TeleporterModal';
+import { normalizeProjectId } from './data/projectFactory';
+import { getProjectMode } from './engine/floorLabel';
 import { AssetManager } from './graphics/assetManager';
 import { useTowerStore } from './store/useTowerStore';
 import type { AppMode } from './types/schema';
 
 export function App() {
+  const project = useTowerStore((s) => s.project);
   const mode = useTowerStore((s) => s.mode);
   const setMode = useTowerStore((s) => s.setMode);
+  const hasEnteredDevProject = useTowerStore((s) => s.hasEnteredDevProject);
+  const returnToProjectHub = useTowerStore((s) => s.returnToProjectHub);
+  const saveActiveProjectToLocal = useTowerStore((s) => s.saveActiveProjectToLocal);
+  const refreshProjectRegistry = useTowerStore((s) => s.refreshProjectRegistry);
+  const isPortableExeModalOpen = useTowerStore((s) => s.isPortableExeModalOpen);
+  const setPortableExeModalOpen = useTowerStore((s) => s.setPortableExeModalOpen);
   const setJsonModalOpen = useTowerStore((s) => s.setJsonModalOpen);
   const setAssetModalOpen = useTowerStore((s) => s.setAssetModalOpen);
   const setVariableListOpen = useTowerStore((s) => s.setVariableListOpen);
@@ -42,11 +58,14 @@ export function App() {
 
   const [devUnlocked, setDevUnlocked] = useState<boolean>(isDevSessionUnlocked);
   const [assetStats, setAssetStats] = useState(() => AssetManager.getStats());
+  const [headerGithubOpen, setHeaderGithubOpen] = useState(false);
+  const [localSaveNotice, setLocalSaveNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!devUnlocked) return;
+    void refreshProjectRegistry();
     return AssetManager.subscribe(() => setAssetStats(AssetManager.getStats()));
-  }, [devUnlocked]);
+  }, [devUnlocked, refreshProjectRegistry]);
 
   useEffect(() => {
     if (!devUnlocked) return;
@@ -59,6 +78,8 @@ export function App() {
         setJsonModalOpen(false);
         setAssetModalOpen(false);
         setVariableListOpen(false);
+        setPortableExeModalOpen(false);
+        setHeaderGithubOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -72,19 +93,11 @@ export function App() {
     setJsonModalOpen,
     setAssetModalOpen,
     setVariableListOpen,
+    setPortableExeModalOpen,
   ]);
 
-  if (!devUnlocked) {
-    return <DevPasswordGate onUnlock={() => setDevUnlocked(true)} />;
-  }
-
-  const handleLockDev = () => {
-    clearDevSessionUnlocked();
-    setDevUnlocked(false);
-  };
-
   useEffect(() => {
-    if (mode !== 'play') return;
+    if (!devUnlocked || !hasEnteredDevProject || mode !== 'play') return;
     const blockCopyOutsideSaveLoad = (e: ClipboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (
@@ -101,7 +114,33 @@ export function App() {
       document.removeEventListener('copy', blockCopyOutsideSaveLoad);
       document.removeEventListener('cut', blockCopyOutsideSaveLoad);
     };
-  }, [mode]);
+  }, [devUnlocked, hasEnteredDevProject, mode]);
+
+  if (!devUnlocked) {
+    return <DevPasswordGate onUnlock={() => setDevUnlocked(true)} />;
+  }
+
+  const handleLockDev = () => {
+    clearDevSessionUnlocked();
+    setDevUnlocked(false);
+  };
+
+  if (!hasEnteredDevProject) {
+    return <DevProjectHub onLockDev={handleLockDev} />;
+  }
+
+  const projectMode = getProjectMode(project);
+  const projectId = normalizeProjectId(projectMode, project.meta.projectId);
+
+  const handleSaveLocal = async () => {
+    const res = await saveActiveProjectToLocal();
+    setLocalSaveNotice(
+      res.diskSaved
+        ? `已保存 ${res.fileName} 至本機下載與 projedit 資料夾`
+        : `已匯出下載 ${res.fileName} 並保存於瀏覽器本機`,
+    );
+    window.setTimeout(() => setLocalSaveNotice(null), 4000);
+  };
 
   const tabs: { id: AppMode; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: '遊玩窗口', icon: <Gamepad2 className="h-4 w-4" /> },
@@ -118,14 +157,14 @@ export function App() {
     >
       {/* Top Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-[#293142] bg-[#12161f]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-md border border-[#7c6438] bg-[#1e2431] font-mono-num text-sm font-bold text-[#f2ca74]">
               MT
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-wide text-[#f2ca74]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="text-sm font-bold tracking-wide text-[#f2ca74] sm:text-base">
                   魔塔 | Tower of the Sorcerer
                 </h1>
                 <span
@@ -134,8 +173,22 @@ export function App() {
                 >
                   開發者版
                 </span>
+                <span
+                  id="active-project-mode-badge"
+                  className={`rounded border px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
+                    projectMode === 'fixed'
+                      ? 'border-[#44b878]/60 bg-[#142c22] text-[#7fe3ab]'
+                      : 'border-[#d8a94b]/60 bg-[#2b2213] text-[#f2ca74]'
+                  }`}
+                >
+                  {projectId} · {projectMode === 'fixed' ? '固定樓層版本' : '隨機生成版本'}
+                </span>
               </div>
-              <p className="text-[11px] text-[#8d96a8]">0 - 50 層 Roguelike</p>
+              <p className="text-[11px] text-[#8d96a8]">
+                {projectMode === 'fixed'
+                  ? `固定樓層模式 · 共 ${project.floors.length} 層（上限 1010 層）`
+                  : '0 - 50 層 Roguelike（隨機生成模式）'}
+              </p>
             </div>
           </div>
 
@@ -148,7 +201,7 @@ export function App() {
                   id={`nav-tab-${tab.id}`}
                   type="button"
                   onClick={() => setMode(tab.id)}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-[#b88a34] text-[#12100b] shadow-sm'
                       : 'text-[#b5bece] hover:bg-[#1c2230] hover:text-[#ebe4d3]'
@@ -163,10 +216,53 @@ export function App() {
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button
+              id="btn-switch-dev-project"
+              type="button"
+              onClick={returnToProjectHub}
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#a855f7]/50 px-2.5 py-1.5 text-xs font-semibold text-[#d8b4fe] hover:border-[#a855f7]"
+              title="返回專案選擇中心，建立或開啟其他版本"
+            >
+              <FolderKanban className="h-3.5 w-3.5" />
+              <span>切換專案</span>
+            </button>
+
+            <button
+              id="btn-save-project-local"
+              type="button"
+              onClick={() => void handleSaveLocal()}
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#44b878]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7fe3ab] hover:border-[#7fe3ab]"
+              title="保存專案至本機（下載 JSON 並同步寫入本地 projedit/）"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>保存至本地</span>
+            </button>
+
+            <button
+              id="btn-upload-project-github"
+              type="button"
+              onClick={() => setHeaderGithubOpen(true)}
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#4c9ef0]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff]"
+            >
+              <CloudUpload className="h-3.5 w-3.5" />
+              <span>上傳至 GitHub</span>
+            </button>
+
+            <button
+              id="btn-download-portable-exe"
+              type="button"
+              onClick={() => setPortableExeModalOpen(true)}
+              className="rpg-btn-gold flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-bold"
+              title="下載免安裝版 Windows Portable .exe（Tauri）"
+            >
+              <HardDriveDownload className="h-3.5 w-3.5" />
+              <span>下載 exe</span>
+            </button>
+
+            <button
               id="btn-open-variable-list"
               type="button"
               onClick={() => setVariableListOpen(true)}
-              className="rpg-btn flex items-center gap-1.5 rounded-md border-[#38bdf8]/50 px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] hover:border-[#38bdf8]"
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#38bdf8]/50 px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] hover:border-[#38bdf8]"
             >
               <ListFilter className="h-3.5 w-3.5" />
               <span>變量列表</span>
@@ -176,11 +272,11 @@ export function App() {
               id="btn-open-asset-manager"
               type="button"
               onClick={() => setAssetModalOpen(true)}
-              className="rpg-btn flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold"
+              className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold"
             >
               <ImageIcon className="h-3.5 w-3.5 text-[#7fe3ab]" />
-              <span>圖片素材</span>
-              <span className="font-mono-num rounded bg-[#141923] px-1.5 py-0.5 text-[10px] text-[#98a1b2]">
+              <span>素材</span>
+              <span className="font-mono-num rounded bg-[#141923] px-1 py-0.5 text-[10px] text-[#98a1b2]">
                 {assetStats.loadedCount}/{assetStats.totalCount}
               </span>
             </button>
@@ -189,10 +285,10 @@ export function App() {
               id="btn-open-json-io"
               type="button"
               onClick={() => setJsonModalOpen(true)}
-              className="rpg-btn flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold"
+              className="rpg-btn flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold"
+              title="JSON 檢視 / 匯入 / 匯出"
             >
               <FileJson className="h-3.5 w-3.5 text-[#d8a94b]" />
-              JSON 匯入 / 匯出
             </button>
 
             <button
@@ -200,13 +296,20 @@ export function App() {
               type="button"
               title="鎖定開發者頁面"
               onClick={handleLockDev}
-              className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-[#b8c0cf] hover:text-[#f2ca74]"
+              className="rpg-btn flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-[#b8c0cf] hover:text-[#f2ca74]"
             >
               <Lock className="h-3.5 w-3.5" />
-              鎖定
             </button>
           </div>
         </div>
+        {localSaveNotice && (
+          <div
+            id="local-save-toast"
+            className="border-t border-[#44b878]/40 bg-[#142c22] px-4 py-1.5 text-center text-xs font-semibold text-[#7fe3ab]"
+          >
+            {localSaveNotice}
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
@@ -224,6 +327,15 @@ export function App() {
       <JsonIOModal />
       <AssetManagerModal />
       <VariableListModal />
+      <GithubProjectUploadModal
+        open={headerGithubOpen}
+        sourceLabel="開發者工作台"
+        onClose={() => setHeaderGithubOpen(false)}
+      />
+      <PortableExeModal
+        open={isPortableExeModalOpen}
+        onClose={() => setPortableExeModalOpen(false)}
+      />
       <AiAutoPlayOverlay />
     </div>
   );

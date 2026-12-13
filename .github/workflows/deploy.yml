@@ -31,7 +31,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build blank root (/), Standard (/Roguelike/) and Developer (/Roguelike/dev/)
+      - name: Build root (/), Fixed (/play-XX/), Roguelike (/roguelike-XX/) and Developer (/dev/)
         env:
           REPO_NAME: ${{ github.event.repository.name }}
         run: |

@@ -3,13 +3,16 @@ import { PlayView } from './components/play/PlayView';
 import { SaveLoadModal } from './components/play/SaveLoadModal';
 import { ShopModal } from './components/play/ShopModal';
 import { TeleporterModal } from './components/play/TeleporterModal';
+import { getProjectMode } from './engine/floorLabel';
 import { useTowerStore } from './store/useTowerStore';
 
 export function App() {
+  const project = useTowerStore((s) => s.project);
   const setShopOpen = useTowerStore((s) => s.setShopOpen);
   const setSaveLoadOpen = useTowerStore((s) => s.setSaveLoadOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
   const setMonsterBookOpen = useTowerStore((s) => s.setMonsterBookOpen);
+  const projectMode = getProjectMode(project);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -53,7 +56,11 @@ export function App() {
               <h1 className="text-base font-bold tracking-wide text-[#f2ca74]">
                 魔塔 | Tower of the Sorcerer
               </h1>
-              <p className="text-[11px] text-[#8d96a8]">0 - 50 層 Roguelike</p>
+              <p className="text-[11px] text-[#8d96a8]">
+                {projectMode === 'fixed'
+                  ? `固定樓層版 · 共 ${project.floors.length} 層`
+                  : '0 - 50 層 Roguelike'}
+              </p>
             </div>
           </div>
         </div>

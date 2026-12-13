@@ -1,4 +1,4 @@
-import { formatFloorLabel } from '../../engine/floorLabel';
+import { formatFloorLabel, isBottomFloor, isTopFloor } from '../../engine/floorLabel';
 import { useEffect, useState } from 'react';
 import {
   Biohazard,
@@ -412,11 +412,11 @@ export function PlayView() {
         showWarningMessage('未取得相關道具');
         return;
       }
-      if (runtime.currentFloor < 0) {
+      if (isBottomFloor(runtime.currentFloor, project)) {
         showWarningMessage('已進入最底層，無法使用傳送功能！');
         return;
       }
-      if (runtime.currentFloor >= 51) {
+      if (isTopFloor(runtime.currentFloor, project)) {
         showWarningMessage('最頂層不允許使用傳送功能！');
         return;
       }
@@ -434,7 +434,7 @@ export function PlayView() {
             <span className="hidden shrink-0 text-[11px] text-[#98a1b2] sm:inline">當前樓層</span>
             <div id="hud-floor-label" className="flex min-w-0 items-baseline gap-1">
               <span className="font-mono-num shrink-0 text-base font-bold text-[#f2ca74]">
-                {formatFloorLabel(runtime.currentFloor)}
+                {formatFloorLabel(runtime.currentFloor, '/F', project)}
               </span>
             </div>
             <SpritePreview spriteKey="hero_down" size={22} alt="勇者" />

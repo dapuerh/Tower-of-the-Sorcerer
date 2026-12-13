@@ -11,11 +11,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getProjectFilePath,
+  getProjectPublicPlayUrl,
+  normalizeProjectId,
+} from '../../data/projectFactory';
+import { getProjectMode } from '../../engine/floorLabel';
+import {
   clearSavedGithubToken,
-  DEFAULT_PROJECT_GITHUB_PATH,
   loadGithubSyncConfig,
   saveGithubSyncConfig,
-  syncProjectJsonToGithub,
+  syncProjectFileToGithub,
   type GithubSyncConfig,
 } from '../../graphics/githubAssetSync';
 import { useTowerStore } from '../../store/useTowerStore';
@@ -32,11 +37,16 @@ export function GithubProjectUploadModal({
   onClose,
 }: GithubProjectUploadModalProps) {
   const project = useTowerStore((s) => s.project);
+  const projectRegistry = useTowerStore((s) => s.projectRegistry);
   const applyAndSaveProject = useTowerStore((s) => s.applyAndSaveProject);
+
+  const mode = getProjectMode(project);
+  const projectId = normalizeProjectId(mode, project.meta.projectId);
+  const targetGithubPath = getProjectFilePath(mode, projectId);
 
   const [githubCfg, setGithubCfg] = useState<GithubSyncConfig>(() => loadGithubSyncConfig());
   const [commitMessage, setCommitMessage] = useState(
-    () => `Update tower project via ${sourceLabel}`,
+    () => `Update ${targetGithubPath} via ${sourceLabel}`,
   );
   const [isUploading, setIsUploading] = useState(false);
   const [statusLog, setStatusLog] = useState<{
@@ -44,6 +54,7 @@ export function GithubProjectUploadModal({
     lines: string[];
     commitUrl?: string;
     fileUrl?: string;
+    publicPlayUrl?: string;
   } | null>(null);
 
   if (!open) return null;
@@ -51,7 +62,8 @@ export function GithubProjectUploadModal({
   const owner = githubCfg.owner.trim() || 'dapuerh';
   const repo = githubCfg.repo.trim() || 'Tower-of-the-Sorcerer';
   const branch = githubCfg.branch.trim() || 'main';
-  const targetFileUrl = `https://github.com/${owner}/${repo}/blob/${branch}/${DEFAULT_PROJECT_GITHUB_PATH}`;
+  const targetFileUrl = `https://github.com/${owner}/${repo}/blob/${branch}/${targetGithubPath}`;
+  const expectedPlayUrl = getProjectPublicPlayUrl(mode, projectId, owner, repo);
 
   const floorCount = project.floors.length;
   const monsterCount = Object.keys(project.monsters).length;
@@ -76,7 +88,7 @@ export function GithubProjectUploadModal({
   };
 
   const handleConfirmUpload = async () => {
-    // 1. 先套用並儲存最新專案資料至本機 LocalStorage 與執行期狀態
+    // 1. 先套用並儲存最新專案資料至本機與執行期狀態
     const latestProject = applyAndSaveProject();
 
     if (!githubCfg.token.trim()) {
@@ -94,13 +106,14 @@ export function GithubProjectUploadModal({
     setStatusLog({
       tone: 'info',
       lines: [
-        '已套用並儲存至本機，準備將最新專案設定上傳至 GitHub…',
+        `已套用並儲存至本機，準備將 ${targetGithubPath} 上傳至 GitHub…`,
       ],
     });
 
-    const result = await syncProjectJsonToGithub(
+    const result = await syncProjectFileToGithub(
       githubCfg,
       latestProject,
+      projectRegistry,
       sourceLabel,
       commitMessage,
       (progressMsg) => {
@@ -118,10 +131,11 @@ export function GithubProjectUploadModal({
         tone: 'success',
         lines: [
           result.message,
-          `目標檔案：${DEFAULT_PROJECT_GITHUB_PATH}（共 ${latestProject.floors.length} 層 / ${Object.keys(latestProject.monsters).length} 種怪物 / ${Object.keys(latestProject.items).length} 種道具）`,
+          `目標檔案：${targetGithubPath}（共 ${latestProject.floors.length} 層 / ${Object.keys(latestProject.monsters).length} 種怪物 / ${Object.keys(latestProject.items).length} 種道具）`,
         ],
         commitUrl: result.commitUrl,
         fileUrl: result.fileUrl,
+        publicPlayUrl: result.publicPlayUrl ?? expectedPlayUrl,
       });
     } else {
       setStatusLog({
@@ -149,10 +163,10 @@ export function GithubProjectUploadModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#f2ca74]">
-                套用儲存並上傳至 GitHub（{sourceLabel}）
+                上傳專案至 GitHub（{projectId} · {sourceLabel}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                先即時套用並儲存目前地圖／怪物／道具修改，再推送至倉庫並觸發線上版自動更新
+                推送至 <code className="text-[#f2ca74]">{targetGithubPath}</code>，若資料夾不存在將自動建立並部署公開遊玩頁
               </p>
             </div>
           </div>
@@ -172,7 +186,7 @@ export function GithubProjectUploadModal({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#7fe3ab]">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              目前已套用並保存於本機（準備同步至遠端）
+              {mode === 'fixed' ? '固定樓層版本' : '隨機生成版本'} · {projectId}
             </span>
             <a
               href={targetFileUrl}
@@ -180,7 +194,19 @@ export function GithubProjectUploadModal({
               rel="noreferrer"
               className="font-mono-num inline-flex items-center gap-1 text-[11px] text-[#7cc4ff] hover:underline"
             >
-              {owner}/{repo} → {DEFAULT_PROJECT_GITHUB_PATH}
+              {owner}/{repo} → {targetGithubPath}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+          <div className="font-mono-num flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#98a1b2]">
+            <span>公開遊玩網址：</span>
+            <a
+              href={expectedPlayUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[#f2ca74] hover:underline"
+            >
+              {expectedPlayUrl}
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
@@ -320,7 +346,7 @@ export function GithubProjectUploadModal({
                 {line}
               </div>
             ))}
-            {(statusLog.commitUrl || statusLog.fileUrl) && (
+            {(statusLog.commitUrl || statusLog.fileUrl || statusLog.publicPlayUrl) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
                 {statusLog.commitUrl && (
                   <a
@@ -340,7 +366,18 @@ export function GithubProjectUploadModal({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 font-semibold text-[#7cc4ff] underline"
                   >
-                    檢視 tower-project.json
+                    檢視 {targetGithubPath}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {statusLog.publicPlayUrl && (
+                  <a
+                    href={statusLog.publicPlayUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#7fe3ab] underline"
+                  >
+                    前往公開遊玩網址
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}

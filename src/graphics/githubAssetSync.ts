@@ -1,4 +1,11 @@
-import type { TowerProjectData } from '../types/schema';
+import {
+  buildProjectEntryMeta,
+  getProjectFilePath,
+  getProjectPublicPlayUrl,
+  normalizeProjectId,
+} from '../data/projectFactory';
+import { getProjectMode } from '../engine/floorLabel';
+import type { ProjectEntryMeta, TowerProjectData } from '../types/schema';
 
 export interface PendingGithubAsset {
   key: string;
@@ -22,6 +29,7 @@ export interface GithubSyncResult {
   commitUrl?: string;
   treeUrl?: string;
   fileUrl?: string;
+  publicPlayUrl?: string;
   uploadedPaths?: string[];
 }
 
@@ -401,3 +409,316 @@ export async function syncProjectJsonToGithub(
     };
   }
 }
+
+export interface PortableExeAssetInfo {
+  name: string;
+  size: number;
+  updatedAt: string;
+  downloadUrl: string;
+}
+
+/**
+ * 將當前魔塔專案檔案推送至 `projedit/<play|roguelike>/<projectId>.json`
+ * 並同步更新 `projedit/index.json`（GitHub Git Trees API 會自動建立不存在的資料夾）。
+ */
+export async function syncProjectFileToGithub(
+  config: GithubSyncConfig,
+  project: TowerProjectData,
+  currentRegistry: ProjectEntryMeta[],
+  sourceLabel: string,
+  customCommitMessage?: string,
+  onProgress?: (message: string) => void,
+): Promise<GithubSyncResult> {
+  const owner = config.owner.trim() || DEFAULT_GITHUB_OWNER;
+  const repo = config.repo.trim() || DEFAULT_GITHUB_REPO;
+  const branch = config.branch.trim() || DEFAULT_GITHUB_BRANCH;
+  const token = config.token.trim();
+
+  if (!token) {
+    return {
+      ok: false,
+      message: '請先輸入具備寫入權限的 GitHub PAT 金鑰。',
+    };
+  }
+
+  const mode = getProjectMode(project);
+  const projectId = normalizeProjectId(mode, project.meta.projectId);
+  const targetPath = getProjectFilePath(mode, projectId);
+  const indexPath = 'projedit/index.json';
+  const publicPlayUrl = getProjectPublicPlayUrl(mode, projectId, owner, repo);
+
+  const normalizedProject: TowerProjectData = {
+    ...project,
+    meta: {
+      ...project.meta,
+      projectId,
+      projectMode: mode,
+    },
+    config: {
+      ...project.config,
+      randomMode: mode === 'roguelike',
+    },
+  };
+  const projectMeta = buildProjectEntryMeta(normalizedProject);
+
+  const baseApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const jsonContent = `${JSON.stringify(normalizedProject, null, 2)}\n`;
+
+  try {
+    onProgress?.(`正在連線至 ${owner}/${repo} (${branch})…`);
+    const refData = await githubFetchJson<{ object: { sha: string } }>(
+      `${baseApi}/git/ref/heads/${encodeURIComponent(branch)}`,
+      token,
+    );
+    const headSha = refData.object.sha;
+
+    const commitData = await githubFetchJson<{ tree: { sha: string } }>(
+      `${baseApi}/git/commits/${headSha}`,
+      token,
+    );
+    const baseTreeSha = commitData.tree.sha;
+
+    // 嘗試讀取遠端現有的 projedit/index.json，避免覆蓋其他檔案清單
+    let remoteEntries: ProjectEntryMeta[] = [];
+    try {
+      const idxRes = await fetch(
+        `${baseApi}/contents/${indexPath}?ref=${encodeURIComponent(branch)}`,
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            Authorization: `Bearer ${token}`,
+            'X-GitHub-Api-Version': '2022-11-28',
+          },
+        },
+      );
+      if (idxRes.ok) {
+        const idxJson = (await idxRes.json()) as { content?: string };
+        if (idxJson.content) {
+          const binary = atob(idxJson.content.replace(/\s+/g, ''));
+          const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+          const decoded = new TextDecoder('utf-8').decode(bytes);
+          const parsed = JSON.parse(decoded) as { projects?: ProjectEntryMeta[] } | ProjectEntryMeta[];
+          const list = Array.isArray(parsed) ? parsed : parsed.projects;
+          if (Array.isArray(list)) {
+            remoteEntries = list;
+          }
+        }
+      }
+    } catch {
+      // 忽略遠端尚無 projedit/index.json 的情況，直接新建
+    }
+
+    const mergedMap = new Map<string, ProjectEntryMeta>();
+    for (const entry of [...remoteEntries, ...currentRegistry]) {
+      if (entry && entry.id) {
+        mergedMap.set(entry.id, entry);
+      }
+    }
+    mergedMap.set(projectMeta.id, projectMeta);
+    const mergedProjects = Array.from(mergedMap.values()).sort((a, b) =>
+      a.id.localeCompare(b.id, undefined, { numeric: true }),
+    );
+    const indexContent = `${JSON.stringify(
+      {
+        updatedAt: new Date().toISOString(),
+        projects: mergedProjects,
+      },
+      null,
+      2,
+    )}\n`;
+
+    onProgress?.(`正在上傳專案檔：${targetPath}…`);
+    const projectBlob = await githubFetchJson<{ sha: string }>(`${baseApi}/git/blobs`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        content: jsonContent,
+        encoding: 'utf-8',
+      }),
+    });
+
+    onProgress?.(`正在同步專案目錄索引：${indexPath}…`);
+    const indexBlob = await githubFetchJson<{ sha: string }>(`${baseApi}/git/blobs`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        content: indexContent,
+        encoding: 'utf-8',
+      }),
+    });
+
+    onProgress?.('正在建立 Git 檔案樹並產生提交…');
+    const newTree = await githubFetchJson<{ sha: string }>(`${baseApi}/git/trees`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        base_tree: baseTreeSha,
+        tree: [
+          {
+            path: targetPath,
+            mode: '100644',
+            type: 'blob',
+            sha: projectBlob.sha,
+          },
+          {
+            path: indexPath,
+            mode: '100644',
+            type: 'blob',
+            sha: indexBlob.sha,
+          },
+        ],
+      }),
+    });
+
+    const commitMsg =
+      customCommitMessage?.trim() || `Update ${targetPath} via ${sourceLabel}`;
+    const newCommit = await githubFetchJson<{ sha: string }>(`${baseApi}/git/commits`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        message: commitMsg,
+        tree: newTree.sha,
+        parents: [headSha],
+      }),
+    });
+
+    onProgress?.(`正在推送至 ${owner}/${repo} 的 ${branch} 分支…`);
+    await githubFetchJson(`${baseApi}/git/refs/heads/${encodeURIComponent(branch)}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        sha: newCommit.sha,
+        force: false,
+      }),
+    });
+
+    const shortSha = newCommit.sha.slice(0, 7);
+    const commitUrl = `https://github.com/${owner}/${repo}/commit/${newCommit.sha}`;
+    const fileUrl = `https://github.com/${owner}/${repo}/blob/${branch}/${targetPath}`;
+
+    return {
+      ok: true,
+      commitSha: newCommit.sha,
+      commitUrl,
+      fileUrl,
+      publicPlayUrl,
+      uploadedPaths: [targetPath, indexPath],
+      message: `已成功上傳 ${targetPath} 至 GitHub（commit ${shortSha}），GitHub Actions 將自動建置並更新公開遊玩網址！`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : '上傳專案檔案至 GitHub 失敗，請稍後再試。',
+    };
+  }
+}
+
+/**
+ * 查詢 GitHub Releases (`portable-exe`) 中對應專案的 Tauri Portable .exe 檔案。
+ */
+export async function fetchPortableExeReleaseInfo(
+  owner: string,
+  repo: string,
+  slug: string,
+): Promise<PortableExeAssetInfo | null> {
+  const safeOwner = owner.trim() || DEFAULT_GITHUB_OWNER;
+  const safeRepo = repo.trim() || DEFAULT_GITHUB_REPO;
+  const expectedName = `Tower-of-the-Sorcerer-${slug}-Portable.exe`;
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(safeOwner)}/${encodeURIComponent(safeRepo)}/releases/tags/portable-exe`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+        },
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      assets?: Array<{
+        name: string;
+        size: number;
+        updated_at: string;
+        browser_download_url: string;
+      }>;
+    };
+    const match = (data.assets ?? []).find(
+      (a) => a.name.toLowerCase() === expectedName.toLowerCase(),
+    );
+    if (!match) return null;
+    return {
+      name: match.name,
+      size: match.size,
+      updatedAt: match.updated_at,
+      downloadUrl: match.browser_download_url,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 透過 GitHub Actions workflow_dispatch 觸發指定專案的 Windows Tauri Portable .exe 雲端打包。
+ */
+export async function triggerPortableExeBuild(
+  config: GithubSyncConfig,
+  projectId: string,
+): Promise<{ ok: boolean; message: string; actionsUrl?: string }> {
+  const owner = config.owner.trim() || DEFAULT_GITHUB_OWNER;
+  const repo = config.repo.trim() || DEFAULT_GITHUB_REPO;
+  const branch = config.branch.trim() || DEFAULT_GITHUB_BRANCH;
+  const token = config.token.trim();
+
+  if (!token) {
+    return {
+      ok: false,
+      message: '請先輸入具備 Actions 寫入權限的 GitHub PAT 金鑰。',
+    };
+  }
+
+  const actionsUrl = `https://github.com/${owner}/${repo}/actions/workflows/build-portable-exe.yml`;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/build-portable-exe.yml/dispatches`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ref: branch,
+          inputs: {
+            project_id: projectId,
+          },
+        }),
+      },
+    );
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const err = (await res.json()) as { message?: string };
+        if (err.message) detail = `${detail}: ${err.message}`;
+      } catch {
+        // ignore
+      }
+      return {
+        ok: false,
+        message: `觸發 Tauri Portable .exe 打包失敗（${detail}）。請確認 PAT 具有 Actions: Read & write 權限，且 workflow 已推送至 ${branch} 分支。`,
+        actionsUrl,
+      };
+    }
+
+    return {
+      ok: true,
+      message: `已成功觸發 ${projectId} 的 Tauri Windows Portable .exe 雲端打包！約 3–5 分鐘完成後將自動發佈至 GitHub Releases，屆時點「重新檢查」即可直接下載。`,
+      actionsUrl,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : '觸發 Tauri 打包作業失敗。',
+      actionsUrl,
+    };
+  }
+}
+

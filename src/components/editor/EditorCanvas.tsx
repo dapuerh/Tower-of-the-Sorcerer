@@ -323,7 +323,7 @@ export function EditorCanvas({ onEditEvent }: EditorCanvasProps) {
             <div className="flex max-w-[320px] flex-col items-center gap-1.5 rounded-lg border border-[#b88a34]/70 bg-[#0c0e13]/90 px-4 py-3 text-center shadow-2xl">
               <Lock className="h-6 w-6 text-[#f2ca74]" />
               <div className="text-sm font-bold text-[#f2ca74]">
-                {formatFloorLabel(floorDef.floorNumber)} 已鎖定
+                {formatFloorLabel(floorDef.floorNumber, '/F', project)} 已鎖定
               </div>
               <div className="text-[11px] leading-relaxed text-[#b8c0cf]">
                 已啟用隨機生成模式，此樓層由系統每局隨機生成，不允許編輯。僅 0/F、25/F、最頂層、最底層可編輯。

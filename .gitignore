@@ -26,3 +26,7 @@ dist-ssr
 *.sw?
 node_modules/
 .env
+dist-tauri/
+.dist-standard-base/
+release-exes/
+src-tauri/target/

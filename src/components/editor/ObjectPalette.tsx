@@ -229,7 +229,7 @@ export function ObjectPalette({ onEditEvent }: ObjectPaletteProps) {
                   locs.length > 0
                     ? locs
                         .slice(0, 2)
-                        .map((l) => `${formatFloorLabel(l.floorNumber)} (${l.pos.x},${l.pos.y})`)
+                        .map((l) => `${formatFloorLabel(l.floorNumber, '/F', project)} (${l.pos.x},${l.pos.y})`)
                         .join(' · ')
                     : '尚未放置';
                 const condLabel = formatAppearConditionLabel(npc.appearCondition);

@@ -183,6 +183,223 @@ function serveRootAssetsPlugin(): Plugin {
   }
 }
 
+const MAX_PROJEDIT_BYTES = 35 * 1024 * 1024
+
+function readJsonBodyWithLimit(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > maxBytes) {
+        reject(new Error(`請求內容超過 ${Math.round(maxBytes / (1024 * 1024))}MB 上限`))
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf-8')
+        resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {})
+      } catch (err) {
+        reject(err)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function projectIdToSlugVite(projectId: string): string {
+  const clean = projectId.trim().toLowerCase()
+  const playMatch = clean.match(/^play[-_]?(\d+)$/)
+  if (playMatch) return `play-${playMatch[1].padStart(2, '0')}`
+  const rogueMatch = clean.match(/^roguelike[-_]?(\d+)$/)
+  if (rogueMatch) return `roguelike-${rogueMatch[1].padStart(2, '0')}`
+  return clean.replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'play-01'
+}
+
+function ensureProjeditDirs(projectRoot: string): {
+  rootDir: string
+  playDir: string
+  roguelikeDir: string
+} {
+  const rootDir = path.resolve(projectRoot, 'projedit')
+  const playDir = path.join(rootDir, 'play')
+  const roguelikeDir = path.join(rootDir, 'roguelike')
+  fs.mkdirSync(playDir, { recursive: true })
+  fs.mkdirSync(roguelikeDir, { recursive: true })
+  return { rootDir, playDir, roguelikeDir }
+}
+
+function scanAndWriteProjeditIndex(projectRoot: string) {
+  const { rootDir, playDir, roguelikeDir } = ensureProjeditDirs(projectRoot)
+  const entries: Array<{
+    id: string
+    mode: 'fixed' | 'roguelike'
+    slug: string
+    filePath: string
+    title: string
+    floorCount: number
+    updatedAt: string
+    source: 'repo'
+  }> = []
+
+  const scanDir = (dir: string, mode: 'fixed' | 'roguelike', folder: 'play' | 'roguelike') => {
+    if (!fs.existsSync(dir)) return
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.json')) continue
+      const fullPath = path.join(dir, file)
+      if (!fs.statSync(fullPath).isFile()) continue
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8')) as {
+          meta?: { projectId?: string; title?: string; updatedAt?: string }
+          floors?: unknown[]
+        }
+        const id = path.basename(file, '.json')
+        entries.push({
+          id,
+          mode,
+          slug: projectIdToSlugVite(id),
+          filePath: `projedit/${folder}/${id}.json`,
+          title:
+            parsed.meta?.title ||
+            (mode === 'fixed' ? `固定樓層魔塔 (${id})` : `隨機生成魔塔 (${id})`),
+          floorCount: Array.isArray(parsed.floors) ? parsed.floors.length : 0,
+          updatedAt: parsed.meta?.updatedAt || fs.statSync(fullPath).mtime.toISOString(),
+          source: 'repo',
+        })
+      } catch {
+        // 略過無效 JSON
+      }
+    }
+  }
+
+  scanDir(playDir, 'fixed', 'play')
+  scanDir(roguelikeDir, 'roguelike', 'roguelike')
+  entries.sort((a, b) => {
+    if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1
+    return a.id.localeCompare(b.id, undefined, { numeric: true })
+  })
+
+  const manifest = {
+    updatedAt: new Date().toISOString(),
+    projects: entries,
+  }
+  fs.writeFileSync(path.join(rootDir, 'index.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8')
+  return entries
+}
+
+/**
+ * projedit/ 多專案管理外掛：
+ * - 自動確保 projedit/play 與 projedit/roguelike 資料夾存在
+ * - GET /projedit/*：提供專案 JSON 與 index.json
+ * - GET /api/projedit/list：掃描本地 projedit/ 清單並同步 index.json
+ * - POST /api/projedit/save：寫入 projedit/<play|roguelike>/<id>.json 並同步 index.json
+ * - 開發者版建置時自動複製 projedit/ 至 dist/dev/projedit/
+ */
+function projeditPlugin(edition: 'standard' | 'developer'): Plugin {
+  const projectRoot = import.meta.dirname
+  let resolvedOutDir = path.resolve(projectRoot, 'dist')
+
+  const createMiddleware = () => {
+    return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      const reqUrl = (req.url ?? '').split('?')[0]
+
+      if (req.method === 'GET' && reqUrl === '/api/projedit/list') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        const projects = scanAndWriteProjeditIndex(projectRoot)
+        res.statusCode = 200
+        res.end(JSON.stringify({ ok: true, projects }))
+        return
+      }
+
+      if (req.method === 'POST' && reqUrl === '/api/projedit/save') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        try {
+          const body = await readJsonBodyWithLimit(req, MAX_PROJEDIT_BYTES)
+          const mode = body.mode === 'fixed' ? 'fixed' : 'roguelike'
+          const folder = mode === 'fixed' ? 'play' : 'roguelike'
+          const rawId = typeof body.id === 'string' ? body.id.trim().toLowerCase() : ''
+          const safeId = rawId.replace(/[^a-z0-9_-]+/g, '')
+          if (!safeId) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: '無效的專案 ID' }))
+            return
+          }
+          const { rootDir } = ensureProjeditDirs(projectRoot)
+          const targetPath = path.resolve(rootDir, folder, `${safeId}.json`)
+          if (!targetPath.startsWith(rootDir + path.sep)) {
+            res.statusCode = 403
+            res.end(JSON.stringify({ ok: false, error: '無效的儲存路徑' }))
+            return
+          }
+          fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+          fs.writeFileSync(targetPath, `${JSON.stringify(body.project, null, 2)}\n`, 'utf-8')
+          scanAndWriteProjeditIndex(projectRoot)
+          res.statusCode = 200
+          res.end(JSON.stringify({ ok: true, filePath: `projedit/${folder}/${safeId}.json` }))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : '儲存 projedit 檔案失敗',
+            }),
+          )
+        }
+        return
+      }
+
+      if (req.method === 'GET' && reqUrl.startsWith('/projedit/')) {
+        const { rootDir } = ensureProjeditDirs(projectRoot)
+        const rel = decodeURIComponent(reqUrl.slice('/projedit/'.length))
+        const resolved = path.resolve(rootDir, rel)
+        if (!resolved.startsWith(rootDir + path.sep)) {
+          res.statusCode = 403
+          res.end('Forbidden')
+          return
+        }
+        if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(fs.readFileSync(resolved))
+          return
+        }
+        res.statusCode = 404
+        res.end('Not Found')
+        return
+      }
+
+      next()
+    }
+  }
+
+  return {
+    name: 'projedit-multi-project-plugin',
+    configResolved(config) {
+      resolvedOutDir = path.resolve(projectRoot, config.build.outDir)
+    },
+    configureServer(server) {
+      ensureProjeditDirs(projectRoot)
+      server.middlewares.use(createMiddleware())
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(createMiddleware())
+    },
+    closeBundle() {
+      if (edition !== 'developer') return
+      const { rootDir } = ensureProjeditDirs(projectRoot)
+      scanAndWriteProjeditIndex(projectRoot)
+      const outProjeditDir = path.resolve(resolvedOutDir, 'projedit')
+      fs.cpSync(rootDir, outProjeditDir, { recursive: true })
+    },
+  }
+}
+
 const appEdition = process.env.VITE_EDITION === 'standard' ? 'standard' : 'developer'
 
 export default defineConfig({
@@ -204,7 +421,7 @@ export default defineConfig({
     outDir: process.env.VITE_OUT_DIR ?? 'dist',
     emptyOutDir: true,
   },
-  plugins: [react(), tailwindcss(), serveRootAssetsPlugin()],
+  plugins: [react(), tailwindcss(), serveRootAssetsPlugin(), projeditPlugin(appEdition)],
   server: {
     host: '127.0.0.1',
     port: 5173,

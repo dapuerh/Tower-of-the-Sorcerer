@@ -1,7 +1,26 @@
-import { formatFloorLabel, isFloorLockedByRandomMode } from '../engine/floorLabel';
+import {
+  FIXED_BOTTOM_FLOOR_NUMBER,
+  FIXED_MAX_NORMAL_FLOOR,
+  FIXED_MAX_TOTAL_FLOORS,
+  FIXED_MIN_DUNGEON_FLOOR,
+  FIXED_TOP_FLOOR_NUMBER,
+  formatFloorLabel,
+  getProjectMode,
+  isBottomFloor,
+  isFloorLockedByRandomMode,
+  isTopFloor,
+} from '../engine/floorLabel';
 import { create } from 'zustand';
 import { IS_STANDARD_EDITION } from '../config/edition';
 import { createDefaultTowerProject } from '../data/defaultTower';
+import {
+  buildProjectEntryMeta,
+  createBlankFixedFloor,
+  createFixedTowerProject,
+  createRoguelikeTowerProject,
+  getNextProjectId,
+  normalizeProjectId,
+} from '../data/projectFactory';
 import {
   advanceBattleStep,
   finalizeBattleDefeat,
@@ -35,6 +54,16 @@ import {
   teleportToFloor,
 } from '../engine/gameLogic';
 import { applyAutoOpenIronGates } from '../engine/gates';
+import {
+  getSaveSlotsStorageKey,
+  loadMergedProjectRegistry,
+  loadProjectByEntry,
+  loadProjectSaveSlots,
+  persistProjectSaveSlots,
+  saveLocalProjectToIdb,
+  triggerDownloadProjectJson,
+  trySaveProjectToDevDisk,
+} from '../engine/projectStorage';
 import { parseSeedCode } from '../engine/randomTower';
 import {
   computeProjectBalanceHash,
@@ -52,7 +81,6 @@ import type {
   Direction,
   EditorToolMode,
   FloatingEffect,
-  FloorDef,
   GameConfig,
   GameDifficulty,
   GameRuntimeState,
@@ -63,15 +91,14 @@ import type {
   MonsterDef,
   NpcDef,
   PlayScreen,
+  ProjectEntryMeta,
   SaveSlot,
   TowerProjectData,
+  TowerProjectMode,
   VariableDef,
 } from '../types/schema';
 
 const PROJECT_STORAGE_KEY = 'magic_tower_project_v18';
-const SAVES_STORAGE_KEY = IS_STANDARD_EDITION
-  ? 'magic_tower_saves_standard_v1'
-  : 'magic_tower_saves_v1';
 
 export interface DeveloperCheatPayload {
   hp: number;
@@ -109,17 +136,31 @@ function loadSavedProject(): TowerProjectData {
   return createDefaultTowerProject();
 }
 
+function getSlotsKeyForProject(project: TowerProjectData): string {
+  const mode = getProjectMode(project);
+  const id = normalizeProjectId(mode, project.meta.projectId);
+  return getSaveSlotsStorageKey(IS_STANDARD_EDITION ? 'standard' : 'developer', mode, id);
+}
+
 function persistProject(project: TowerProjectData): void {
+  if (!IS_STANDARD_EDITION) {
+    void saveLocalProjectToIdb(project);
+    void trySaveProjectToDevDisk(project);
+  }
   try {
-    localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(project));
+    const serialized = JSON.stringify(project);
+    if (serialized.length < 1_500_000) {
+      localStorage.setItem(PROJECT_STORAGE_KEY, serialized);
+    }
   } catch {
-    // Ignore storage quota errors
+    // 1010 層大專案已透過 IndexedDB 與磁碟保存，略過 localStorage 容量上限
   }
 }
 
-function loadSaveSlots(): Record<number, SaveSlot> {
+function loadSaveSlotsSync(project: TowerProjectData): Record<number, SaveSlot> {
   try {
-    const raw = localStorage.getItem(SAVES_STORAGE_KEY);
+    const key = getSlotsKeyForProject(project);
+    const raw = localStorage.getItem(key);
     if (!raw) return {};
     return JSON.parse(raw) as Record<number, SaveSlot>;
   } catch {
@@ -127,18 +168,51 @@ function loadSaveSlots(): Record<number, SaveSlot> {
   }
 }
 
-function persistSaveSlots(slots: Record<number, SaveSlot>): void {
-  try {
-    localStorage.setItem(SAVES_STORAGE_KEY, JSON.stringify(slots));
-  } catch {
-    // Ignore storage quota errors
-  }
+function persistSaveSlotsForProject(
+  project: TowerProjectData,
+  slots: Record<number, SaveSlot>,
+): void {
+  const key = getSlotsKeyForProject(project);
+  void persistProjectSaveSlots(key, slots);
+}
+
+function upsertRegistryEntry(
+  registry: ProjectEntryMeta[],
+  entry: ProjectEntryMeta,
+): ProjectEntryMeta[] {
+  const next = registry.filter((item) => item.id !== entry.id);
+  next.push(entry);
+  return next.sort((a, b) => {
+    if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1;
+    return a.id.localeCompare(b.id, undefined, { numeric: true });
+  });
 }
 
 interface TowerStore {
   project: TowerProjectData;
   runtime: GameRuntimeState;
   saveSlots: Record<number, SaveSlot>;
+
+  // Multi-project Hub & projedit management
+  activeProjectMeta: ProjectEntryMeta;
+  projectRegistry: ProjectEntryMeta[];
+  hasEnteredDevProject: boolean;
+  isPortableExeModalOpen: boolean;
+  setPortableExeModalOpen: (open: boolean) => void;
+  refreshProjectRegistry: () => Promise<void>;
+  createNewProject: (
+    mode: TowerProjectMode,
+    options?: {
+      projectId?: string;
+      title?: string;
+      totalFloors?: number;
+      dungeonFloors?: number;
+    },
+  ) => Promise<void>;
+  openProjectEntry: (entry: ProjectEntryMeta) => Promise<boolean>;
+  openImportedProjectFile: (jsonString: string) => Promise<{ ok: boolean; errors: string[] }>;
+  returnToProjectHub: () => void;
+  saveActiveProjectToLocal: () => Promise<{ fileName: string; diskSaved: boolean }>;
 
   // Navigation & UI overlays
   mode: AppMode;
@@ -237,6 +311,12 @@ interface TowerStore {
   addFloor: (name?: string) => void;
   deleteFloor: (floorNumber: number) => void;
   renameFloor: (floorNumber: number, name: string) => void;
+  addFixedNormalFloor: () => void;
+  removeLastFixedNormalFloor: () => void;
+  setFixedNormalFloorCount: (normalCount: number) => void;
+  addFixedDungeonFloor: () => void;
+  removeDeepestFixedDungeonFloor: () => void;
+  toggleFixedSpecialFloor: (which: 'top' | 'bottom') => void;
   updateConfig: (updater: (prev: GameConfig) => GameConfig) => void;
 
   // Monster & Item Manager CRUD actions (with live sync!)
@@ -253,21 +333,179 @@ interface TowerStore {
 }
 
 const initialProject = loadSavedProject();
+const initialProjectMeta = buildProjectEntryMeta(initialProject, 'local');
 const initialRuntime = createInitialRuntime(initialProject);
-const initialSaves = loadSaveSlots();
-
-function createBlankGrid(width: number, height: number): CellId[][] {
-  return Array.from({ length: height }, (_, y) =>
-    Array.from({ length: width }, (_, x) =>
-      y === 0 || y === height - 1 || x === 0 || x === width - 1 ? 'wall' : 'floor',
-    ),
-  );
-}
+const initialSaves = loadSaveSlotsSync(initialProject);
 
 export const useTowerStore = create<TowerStore>((set, get) => ({
   project: initialProject,
   runtime: initialRuntime,
   saveSlots: initialSaves,
+  activeProjectMeta: initialProjectMeta,
+  projectRegistry: [],
+  hasEnteredDevProject: IS_STANDARD_EDITION,
+  isPortableExeModalOpen: false,
+  setPortableExeModalOpen: (open) =>
+    set({ isPortableExeModalOpen: IS_STANDARD_EDITION ? false : open }),
+  refreshProjectRegistry: async () => {
+    const list = await loadMergedProjectRegistry();
+    set({ projectRegistry: list });
+  },
+  createNewProject: async (projectMode, options) => {
+    const existingIds = get().projectRegistry.map((e) => e.id);
+    const desiredId = options?.projectId?.trim()
+      ? normalizeProjectId(projectMode, options.projectId)
+      : getNextProjectId(projectMode, existingIds);
+    const created =
+      projectMode === 'fixed'
+        ? createFixedTowerProject({
+            projectId: desiredId,
+            title: options?.title,
+            totalFloors: options?.totalFloors,
+            dungeonFloors: options?.dungeonFloors,
+          })
+        : createRoguelikeTowerProject({
+            projectId: desiredId,
+            title: options?.title,
+          });
+    const meta = await saveLocalProjectToIdb(created);
+    await trySaveProjectToDevDisk(created);
+    persistProject(created);
+    const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(created));
+    const startFloor =
+      created.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+      created.floors[0]?.floorNumber ??
+      0;
+
+    set((s) => ({
+      project: created,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      runtime: createInitialRuntime(created),
+      saveSlots: isolatedSaves,
+      hasEnteredDevProject: true,
+      mode: 'editor',
+      playScreen: 'title',
+      editingFloorNumber: startFloor,
+      selectedEditorEventId: null,
+      activeBattle: null,
+      activeEvent: null,
+      pendingHiddenFloorEntry: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    }));
+  },
+  openProjectEntry: async (entry) => {
+    const loaded = await loadProjectByEntry(entry);
+    if (!loaded) return false;
+    const meta = buildProjectEntryMeta(loaded, entry.source ?? 'local');
+    const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
+    const startFloor =
+      loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+      loaded.floors[0]?.floorNumber ??
+      0;
+    set((s) => ({
+      project: loaded,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      runtime: createInitialRuntime(loaded),
+      saveSlots: isolatedSaves,
+      hasEnteredDevProject: true,
+      mode: 'editor',
+      playScreen: 'title',
+      editingFloorNumber: startFloor,
+      selectedEditorEventId: null,
+      activeBattle: null,
+      activeEvent: null,
+      pendingHiddenFloorEntry: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      effects: [],
+      combatFlash: null,
+    }));
+    return true;
+  },
+  openImportedProjectFile: async (jsonString) => {
+    try {
+      const parsed = JSON.parse(jsonString);
+      const res = validateTowerProject(parsed);
+      if (!res.valid || !res.data) {
+        return { ok: false, errors: res.errors };
+      }
+      const loaded = res.data;
+      const meta = await saveLocalProjectToIdb(loaded);
+      await trySaveProjectToDevDisk(loaded);
+      persistProject(loaded);
+      const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
+      const startFloor =
+        loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+        loaded.floors[0]?.floorNumber ??
+        0;
+      set((s) => ({
+        project: loaded,
+        activeProjectMeta: meta,
+        projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+        runtime: createInitialRuntime(loaded),
+        saveSlots: isolatedSaves,
+        hasEnteredDevProject: true,
+        mode: 'editor',
+        playScreen: 'title',
+        editingFloorNumber: startFloor,
+        selectedEditorEventId: null,
+        activeBattle: null,
+        activeEvent: null,
+        pendingHiddenFloorEntry: null,
+        isShopOpen: false,
+        isSaveLoadOpen: false,
+        isTeleporterOpen: false,
+        isMonsterBookOpen: false,
+        effects: [],
+        combatFlash: null,
+      }));
+      return { ok: true, errors: [] };
+    } catch (e) {
+      return {
+        ok: false,
+        errors: [`JSON 語法解析失敗：${e instanceof Error ? e.message : String(e)}`],
+      };
+    }
+  },
+  returnToProjectHub: () => {
+    if (IS_STANDARD_EDITION) return;
+    set({
+      hasEnteredDevProject: false,
+      aiSpectateMode: 'off',
+      aiStatusText: '',
+      activeBattle: null,
+      activeEvent: null,
+      isShopOpen: false,
+      isSaveLoadOpen: false,
+      isTeleporterOpen: false,
+      isMonsterBookOpen: false,
+      isJsonModalOpen: false,
+      isAssetModalOpen: false,
+      isVariableListOpen: false,
+      isPortableExeModalOpen: false,
+    });
+    void get().refreshProjectRegistry();
+  },
+  saveActiveProjectToLocal: async () => {
+    const stamped = get().applyAndSaveProject();
+    const meta = await saveLocalProjectToIdb(stamped);
+    const disk = await trySaveProjectToDevDisk(stamped);
+    const fileName = triggerDownloadProjectJson(stamped);
+    set((s) => ({
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+    }));
+    return { fileName, diskSaved: disk.ok };
+  },
   shareCodeAlert: null,
   dismissShareCodeAlert: () => set({ shareCodeAlert: null }),
 
@@ -466,7 +704,10 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
           const sortedFloors = [...project.floors].sort((a, b) => a.floorNumber - b.floorNumber);
           const currentIdx = sortedFloors.findIndex((f) => f.floorNumber === runtime.currentFloor);
           const targetFloorDef = sortedFloors[currentIdx - 1];
-          if (targetFloorDef && (targetFloorDef.floorNumber < 0 || targetFloorDef.hidden)) {
+          if (
+            targetFloorDef &&
+            (isBottomFloor(targetFloorDef.floorNumber, project) || targetFloorDef.hidden)
+          ) {
             set({
               runtime: {
                 ...runtime,
@@ -788,7 +1029,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       },
       lastMessage: {
         id: Date.now(),
-        text: `已套用開發者作弊參數（${formatFloorLabel(nextFloorNumber, 'F')} · HP ${nextHp} / ATK ${payload.atk} / DEF ${payload.def}）！`,
+        text: `已套用開發者作弊參數（${formatFloorLabel(nextFloorNumber, 'F', project)} · HP ${nextHp} / ATK ${payload.atk} / DEF ${payload.def}）！`,
         tone: 'success',
       },
     };
@@ -951,7 +1192,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       runtime: clonedRuntime,
     };
     const nextSlots = { ...saveSlots, [slotId]: slot };
-    persistSaveSlots(nextSlots);
+    persistSaveSlotsForProject(project, nextSlots);
     set({ saveSlots: nextSlots });
 
     // 非同步壓縮編碼跨裝置分享存檔碼並自動寫回該存檔槽位
@@ -967,7 +1208,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
           balanceHash: encodedHash,
         },
       };
-      persistSaveSlots(updatedSlots);
+      persistSaveSlotsForProject(get().project, updatedSlots);
       set({ saveSlots: updatedSlots });
     });
   },
@@ -989,7 +1230,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         balanceHash: curSlot.balanceHash ?? balanceHash,
       },
     };
-    persistSaveSlots(updatedSlots);
+    persistSaveSlotsForProject(get().project, updatedSlots);
     set({ saveSlots: updatedSlots });
     return saveCode;
   },
@@ -1059,6 +1300,15 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
               '後台數值（包含怪物、玩家或道具屬性等）已於此存檔碼產生後進行更新，因此先前的存檔碼已失效，請重新開始或使用最新版本的存檔碼。',
           },
         });
+      } else if (res.reason === 'mode_mismatch') {
+        set({
+          shareCodeAlert: {
+            title: '版本不相容，無法讀取存檔碼',
+            message: res.message,
+            detail:
+              '「固定樓層版本」與「隨機生成版本」的存檔碼彼此獨立不相通，請在對應的魔塔版本中載入此存檔碼。',
+          },
+        });
       }
       return res;
     }
@@ -1081,10 +1331,10 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   deleteSlot: (slotId) => {
-    const { saveSlots } = get();
+    const { saveSlots, project } = get();
     const nextSlots = { ...saveSlots };
     delete nextSlots[slotId];
-    persistSaveSlots(nextSlots);
+    persistSaveSlotsForProject(project, nextSlots);
     set({ saveSlots: nextSlots });
   },
 
@@ -1492,53 +1742,25 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   addFloor: (name) => {
-    const { project, runtime } = get();
-    // 隨機生成模式下樓層結構固定，不允許新增樓層
-    if (project.config.randomMode) return;
-    const maxNum = project.floors.reduce((m, f) => Math.max(m, f.floorNumber), 0);
-    const nextNum = maxNum + 1;
-    const grid = createBlankGrid(project.config.gridWidth, project.config.gridHeight);
-    // Place helpful default stairs_down on newly added floor
-    const midX = Math.floor(project.config.gridWidth / 2);
-    const botY = project.config.gridHeight - 2;
-    grid[botY][midX] = 'stairs_down';
-
-    const newFloor: FloorDef = {
-      floorNumber: nextNum,
-      name: name?.trim() || `第 ${nextNum} 層`,
-      grid,
-      upStairPos: { x: midX, y: 1 },
-      downStairPos: { x: midX, y: botY },
-    };
-
-    const nextProject: TowerProjectData = {
-      ...project,
-      meta: { ...project.meta, updatedAt: new Date().toISOString() },
-      floors: [...project.floors, newFloor].sort((a, b) => a.floorNumber - b.floorNumber),
-    };
-    persistProject(nextProject);
-
-    set({
-      project: nextProject,
-      editingFloorNumber: nextNum,
-      runtime: {
-        ...runtime,
-        floorGrids: {
-          ...runtime.floorGrids,
-          [nextNum]: cloneGrid(grid),
-        },
-      },
-    });
+    const { project } = get();
+    if (getProjectMode(project) === 'roguelike') return;
+    get().addFixedNormalFloor();
+    if (name?.trim()) {
+      const latest = get();
+      const targetNum = latest.editingFloorNumber;
+      latest.renameFloor(targetNum, name.trim());
+    }
   },
 
   deleteFloor: (floorNumber) => {
-    const { project, runtime, editingFloorNumber } = get();
-    // 隨機生成模式下樓層結構固定，不允許刪除樓層
-    if (project.config.randomMode) return;
+    const { project, runtime, editingFloorNumber, projectRegistry } = get();
+    if (getProjectMode(project) === 'roguelike') return;
     if (project.floors.length <= 1) return;
+    if (floorNumber === 0) return;
 
     const nextFloors = project.floors.filter((f) => f.floorNumber !== floorNumber);
-    const fallbackFloor = nextFloors[0].floorNumber;
+    const fallbackFloor =
+      nextFloors.find((f) => f.floorNumber === 0)?.floorNumber ?? nextFloors[0].floorNumber;
 
     const nextConfig =
       project.config.startFloor === floorNumber
@@ -1552,6 +1774,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       floors: nextFloors,
     };
     persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, 'local');
 
     const nextRuntime =
       runtime.currentFloor === floorNumber
@@ -1563,8 +1786,225 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
     set({
       project: nextProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
       runtime: nextRuntime,
       editingFloorNumber: editingFloorNumber === floorNumber ? fallbackFloor : editingFloorNumber,
+    });
+  },
+
+  addFixedNormalFloor: () => {
+    const { project, runtime, projectRegistry } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+    if (project.floors.length >= FIXED_MAX_TOTAL_FLOORS) return;
+
+    const existingNums = new Set(project.floors.map((f) => f.floorNumber));
+    let nextNum = -1;
+    for (let n = 0; n <= FIXED_MAX_NORMAL_FLOOR; n++) {
+      if (!existingNums.has(n)) {
+        nextNum = n;
+        break;
+      }
+    }
+    if (nextNum < 0) return;
+
+    const newFloor = createBlankFixedFloor(
+      nextNum,
+      project.config.gridWidth,
+      project.config.gridHeight,
+    );
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: [...project.floors, newFloor].sort((a, b) => a.floorNumber - b.floorNumber),
+    };
+    persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, 'local');
+
+    set({
+      project: nextProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
+      editingFloorNumber: nextNum,
+      runtime:
+        nextProject.floors.length <= 60
+          ? {
+              ...runtime,
+              floorGrids: {
+                ...runtime.floorGrids,
+                [nextNum]: cloneGrid(newFloor.grid),
+              },
+            }
+          : runtime,
+    });
+  },
+
+  removeLastFixedNormalFloor: () => {
+    const { project } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+    const normalAboveZero = project.floors
+      .filter((f) => f.floorNumber > 0 && f.floorNumber <= FIXED_MAX_NORMAL_FLOOR)
+      .sort((a, b) => b.floorNumber - a.floorNumber);
+    if (normalAboveZero.length === 0) return;
+    get().deleteFloor(normalAboveZero[0].floorNumber);
+  },
+
+  setFixedNormalFloorCount: (targetNormalCount) => {
+    const { project, runtime, editingFloorNumber, projectRegistry } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+
+    const nonNormalFloors = project.floors.filter(
+      (f) => f.floorNumber < 0 || f.floorNumber > FIXED_MAX_NORMAL_FLOOR,
+    );
+    const maxAllowedNormal = Math.min(
+      FIXED_MAX_NORMAL_FLOOR + 1,
+      Math.max(1, FIXED_MAX_TOTAL_FLOORS - nonNormalFloors.length),
+    );
+    const clampedCount = Math.max(1, Math.min(maxAllowedNormal, Math.floor(targetNormalCount)));
+
+    const existingNormalMap = new Map(
+      project.floors
+        .filter((f) => f.floorNumber >= 0 && f.floorNumber <= FIXED_MAX_NORMAL_FLOOR)
+        .map((f) => [f.floorNumber, f]),
+    );
+
+    const nextNormalFloors = [];
+    for (let n = 0; n < clampedCount; n++) {
+      const existing = existingNormalMap.get(n);
+      if (existing) {
+        nextNormalFloors.push(existing);
+      } else {
+        nextNormalFloors.push(
+          createBlankFixedFloor(n, project.config.gridWidth, project.config.gridHeight),
+        );
+      }
+    }
+
+    const nextFloors = [...nonNormalFloors, ...nextNormalFloors].sort(
+      (a, b) => a.floorNumber - b.floorNumber,
+    );
+    const hasEditing = nextFloors.some((f) => f.floorNumber === editingFloorNumber);
+    const fallbackFloor =
+      nextFloors.find((f) => f.floorNumber === 0)?.floorNumber ?? nextFloors[0].floorNumber;
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, 'local');
+
+    const runtimeFloorExists = nextFloors.some((f) => f.floorNumber === runtime.currentFloor);
+    set({
+      project: nextProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
+      editingFloorNumber: hasEditing ? editingFloorNumber : fallbackFloor,
+      runtime: runtimeFloorExists ? runtime : createInitialRuntime(nextProject),
+    });
+  },
+
+  addFixedDungeonFloor: () => {
+    const { project, projectRegistry } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+    if (project.floors.length >= FIXED_MAX_TOTAL_FLOORS) return;
+
+    const existingNums = new Set(project.floors.map((f) => f.floorNumber));
+    let nextDungeon = 0;
+    for (let d = -1; d >= FIXED_MIN_DUNGEON_FLOOR; d--) {
+      if (!existingNums.has(d)) {
+        nextDungeon = d;
+        break;
+      }
+    }
+    if (nextDungeon === 0) return;
+
+    const newFloor = createBlankFixedFloor(
+      nextDungeon,
+      project.config.gridWidth,
+      project.config.gridHeight,
+      {
+        hasUpStair: true,
+        hasDownStair: true,
+      },
+    );
+
+    // 若 0/F 原本把下樓梯設為條件隱藏，加入地牢層時解除隱藏讓玩家可往下進入地牢
+    const nextFloors = [...project.floors, newFloor]
+      .map((f) => {
+        if (f.floorNumber !== 0) return f;
+        const g = cloneGrid(f.grid);
+        if (f.downStairPos) {
+          g[f.downStairPos.y][f.downStairPos.x] = 'stairs_down';
+        }
+        return {
+          ...f,
+          hiddenDownStairCondition: undefined,
+          grid: g,
+        };
+      })
+      .sort((a, b) => a.floorNumber - b.floorNumber);
+
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: nextFloors,
+    };
+    persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, 'local');
+    set({
+      project: nextProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
+      editingFloorNumber: nextDungeon,
+    });
+  },
+
+  removeDeepestFixedDungeonFloor: () => {
+    const { project } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+    const dungeons = project.floors
+      .filter((f) => f.floorNumber <= -1 && f.floorNumber >= FIXED_MIN_DUNGEON_FLOOR)
+      .sort((a, b) => a.floorNumber - b.floorNumber);
+    if (dungeons.length === 0) return;
+    get().deleteFloor(dungeons[0].floorNumber);
+  },
+
+  toggleFixedSpecialFloor: (which) => {
+    const { project, projectRegistry } = get();
+    if (getProjectMode(project) !== 'fixed') return;
+    const targetNum = which === 'top' ? FIXED_TOP_FLOOR_NUMBER : FIXED_BOTTOM_FLOOR_NUMBER;
+    const exists = project.floors.some((f) =>
+      which === 'top'
+        ? isTopFloor(f.floorNumber, project)
+        : isBottomFloor(f.floorNumber, project),
+    );
+    if (exists) {
+      get().deleteFloor(targetNum);
+      return;
+    }
+    if (project.floors.length >= FIXED_MAX_TOTAL_FLOORS) return;
+    const newFloor = createBlankFixedFloor(
+      targetNum,
+      project.config.gridWidth,
+      project.config.gridHeight,
+      which === 'top'
+        ? { hasUpStair: false, hasDownStair: true }
+        : { hasUpStair: false, hasDownStair: false },
+    );
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: { ...project.meta, updatedAt: new Date().toISOString() },
+      floors: [...project.floors, newFloor].sort((a, b) => a.floorNumber - b.floorNumber),
+    };
+    persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, 'local');
+    set({
+      project: nextProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
+      editingFloorNumber: targetNum,
     });
   },
 
@@ -1585,7 +2025,12 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   updateConfig: (updater) => {
     const { project } = get();
-    const nextConfig = updater(project.config);
+    const lockedRandomMode = getProjectMode(project) === 'roguelike';
+    const nextConfig = {
+      ...updater(project.config),
+      // 專案建立後鎖定模式，編輯頁內永遠不允許切換固定樓層／隨機生成
+      randomMode: lockedRandomMode,
+    };
     const nextProject: TowerProjectData = {
       ...project,
       meta: { ...project.meta, updatedAt: new Date().toISOString() },
@@ -1701,16 +2146,30 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       if (!res.valid || !res.data) {
         return { ok: false, errors: res.errors };
       }
-      persistProject(res.data);
-      set({
-        project: res.data,
-        runtime: createInitialRuntime(res.data),
-        editingFloorNumber: res.data.floors[0]?.floorNumber ?? 1,
+      const loaded = res.data;
+      persistProject(loaded);
+      const meta = buildProjectEntryMeta(loaded, 'local');
+      const syncSaves = loadSaveSlotsSync(loaded);
+      set((s) => ({
+        project: loaded,
+        activeProjectMeta: meta,
+        projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+        runtime: createInitialRuntime(loaded),
+        saveSlots: syncSaves,
+        editingFloorNumber:
+          loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+          loaded.floors[0]?.floorNumber ??
+          0,
         activeBattle: null,
         isShopOpen: false,
         isTeleporterOpen: false,
         effects: [],
         combatFlash: null,
+      }));
+      void loadProjectSaveSlots(getSlotsKeyForProject(loaded)).then((slots) => {
+        if (get().project.meta.projectId === loaded.meta.projectId) {
+          set({ saveSlots: slots });
+        }
       });
       return { ok: true, errors: [] };
     } catch (e) {
@@ -1722,26 +2181,39 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   },
 
   applyAndSaveProject: () => {
-    const { project } = get();
+    const { project, projectRegistry } = get();
+    const mode = getProjectMode(project);
+    const projectId = normalizeProjectId(mode, project.meta.projectId);
     const stampedProject: TowerProjectData = {
       ...project,
       meta: {
         ...project.meta,
+        projectId,
+        projectMode: mode,
         updatedAt: new Date().toISOString(),
+      },
+      config: {
+        ...project.config,
+        randomMode: mode === 'roguelike',
       },
     };
     persistProject(stampedProject);
-    set({ project: stampedProject });
+    const meta = buildProjectEntryMeta(stampedProject, 'local');
+    set({
+      project: stampedProject,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(projectRegistry, meta),
+    });
     return stampedProject;
   },
 
   hydrateFromRemoteProject: (rawData) => {
     const res = validateTowerProject(rawData);
     if (!res.valid || !res.data) return false;
+    const remote = res.data;
 
     const currentProject = get().project;
     if (!IS_STANDARD_EDITION) {
-      // 開發者版：若本機已有較新的未推送修改，保留本機版本；若遠端較新（或尚無本機存檔），則同步遠端版本
       let hasLocalStorageCopy = false;
       try {
         hasLocalStorageCopy = Boolean(localStorage.getItem(PROJECT_STORAGE_KEY));
@@ -1750,39 +2222,66 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       }
       if (hasLocalStorageCopy) {
         const localTs = Date.parse(currentProject.meta.updatedAt || '') || 0;
-        const remoteTs = Date.parse(res.data.meta.updatedAt || '') || 0;
+        const remoteTs = Date.parse(remote.meta.updatedAt || '') || 0;
         if (remoteTs <= localTs) {
           return false;
         }
       }
     }
 
-    persistProject(res.data);
-    set({
-      project: res.data,
-      runtime: createInitialRuntime(res.data),
-      editingFloorNumber: res.data.floors[0]?.floorNumber ?? 1,
+    const meta = buildProjectEntryMeta(remote, 'repo');
+    const syncSaves = loadSaveSlotsSync(remote);
+    if (!IS_STANDARD_EDITION) {
+      persistProject(remote);
+    }
+    set((s) => ({
+      project: remote,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      runtime: createInitialRuntime(remote),
+      saveSlots: syncSaves,
+      editingFloorNumber:
+        remote.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+        remote.floors[0]?.floorNumber ??
+        0,
       activeBattle: null,
       isShopOpen: false,
       isTeleporterOpen: false,
       effects: [],
       combatFlash: null,
+    }));
+    void loadProjectSaveSlots(getSlotsKeyForProject(remote)).then((slots) => {
+      if (get().project.meta.projectId === remote.meta.projectId) {
+        set({ saveSlots: slots });
+      }
     });
     return true;
   },
 
   resetToDefaultProject: () => {
-    const fresh = createDefaultTowerProject();
+    const current = get().project;
+    const mode = getProjectMode(current);
+    const projectId = normalizeProjectId(mode, current.meta.projectId);
+    const fresh =
+      mode === 'fixed'
+        ? createFixedTowerProject({ projectId, title: current.meta.title })
+        : createRoguelikeTowerProject({ projectId, title: current.meta.title });
     persistProject(fresh);
-    set({
+    const meta = buildProjectEntryMeta(fresh, 'local');
+    set((s) => ({
       project: fresh,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
       runtime: createInitialRuntime(fresh),
-      editingFloorNumber: fresh.floors[0]?.floorNumber ?? 1,
+      editingFloorNumber:
+        fresh.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+        fresh.floors[0]?.floorNumber ??
+        0,
       activeBattle: null,
       isShopOpen: false,
       isTeleporterOpen: false,
       effects: [],
       combatFlash: null,
-    });
+    }));
   },
 }));

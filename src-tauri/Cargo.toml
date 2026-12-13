@@ -1,0 +1,18 @@
+[package]
+name = "tower-of-the-sorcerer"
+version = "1.0.0"
+description = "魔塔 | Tower of the Sorcerer Portable Edition"
+authors = ["dapuerh"]
+edition = "2021"
+
+[lib]
+name = "tower_of_the_sorcerer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
