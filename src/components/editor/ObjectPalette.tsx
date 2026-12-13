@@ -253,7 +253,7 @@ export function ObjectPalette({ onEditEvent }: ObjectPaletteProps) {
                         selectPaint(cellId);
                       }}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      title="選取後可在地圖上放置（若原座標已存在將自動複製為新獨立事件）"
+                      title="選取後點擊地圖位置即可重新部署至該格（原本已部署的地圖位置將自動移除）"
                     >
                       {isBlank ? (
                         <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[#38bdf8]/50 bg-[#0f2436] text-[#7dd3fc]">

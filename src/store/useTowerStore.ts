@@ -1069,7 +1069,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   paintCell: (floorNumber, x, y, cellId) => {
     const { project, runtime } = get();
-    // 隨機生成模式：除 0/F、最頂層、最底層外，其他樓層一律鎖定不允許編輯
+    // 隨機生成模式：除 0/F、25/F、最頂層、最底層外，其他樓層一律鎖定不允許編輯
     if (isFloorLockedByRandomMode(project, floorNumber)) return;
     const floorIdx = project.floors.findIndex((f) => f.floorNumber === floorNumber);
     if (floorIdx === -1) return;
@@ -1078,102 +1078,92 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (y < 0 || y >= targetFloor.grid.length || x < 0 || x >= targetFloor.grid[0].length) return;
     if (targetFloor.grid[y][x] === cellId) return;
 
-    let effectiveCellId = cellId;
-    let nextNpcs = project.npcs;
-    let newlySelectedEventId: string | undefined;
+    const isIndependentNpc = cellId.startsWith('npc:');
+    const newlySelectedEventId = isIndependentNpc ? cellId.slice(4) : undefined;
 
-    // 每個 NPC / 空白事件在地圖上皆為獨立事件：若欲繪製的 npc:<id> 已存在於其他座標，自動複製一份獨立實例！
-    if (cellId.startsWith('npc:')) {
-      const srcId = cellId.slice(4);
-      const srcNpc = project.npcs?.[srcId];
-      if (srcNpc) {
-        let existsElsewhere = false;
-        for (const fl of project.floors) {
-          for (let ry = 0; ry < fl.grid.length; ry++) {
-            for (let rx = 0; rx < fl.grid[ry].length; rx++) {
-              if (fl.floorNumber === floorNumber && rx === x && ry === y) continue;
-              if (fl.grid[ry][rx] === cellId) {
-                existsElsewhere = true;
-                break;
-              }
+    // 每個 NPC / 空白事件皆為獨立事件：重新部署至新位置時，自動將原本已部署的舊地圖位置清除為地板
+    const nextFloors = project.floors.map((fl) => {
+      const isTargetFloor = fl.floorNumber === floorNumber;
+      let mutated = false;
+      let nextGrid: CellId[][] | null = null;
+
+      if (isIndependentNpc) {
+        for (let ry = 0; ry < fl.grid.length; ry++) {
+          for (let rx = 0; rx < fl.grid[ry].length; rx++) {
+            if (isTargetFloor && rx === x && ry === y) continue;
+            if (fl.grid[ry][rx] === cellId) {
+              if (!nextGrid) nextGrid = cloneGrid(fl.grid);
+              nextGrid[ry][rx] = 'floor';
+              mutated = true;
             }
-            if (existsElsewhere) break;
           }
-          if (existsElsewhere) break;
-        }
-        if (existsElsewhere) {
-          const base = srcId.replace(/_\d+$/, '');
-          let seq = 2;
-          while (project.npcs?.[`${base}_${seq}`]) seq++;
-          const clonedId = `${base}_${seq}`;
-          const clonedNpc: NpcDef = {
-            ...srcNpc,
-            id: clonedId,
-            name: `${srcNpc.name} #${seq}`,
-            dialogues: srcNpc.dialogues
-              ? srcNpc.dialogues.map((d, idx) => ({
-                  ...d,
-                  id: `${clonedId}_d${idx + 1}`,
-                  variableChanges: d.variableChanges?.map((v) => ({ ...v })),
-                  choices: d.choices?.map((c, ci) => ({
-                    ...c,
-                    id: `${clonedId}_c${idx + 1}_${ci + 1}`,
-                    variableChanges: c.variableChanges?.map((v) => ({ ...v })),
-                  })),
-                }))
-              : undefined,
-            appearCondition: srcNpc.appearCondition ? { ...srcNpc.appearCondition } : null,
-          };
-          nextNpcs = { ...(project.npcs ?? {}), [clonedId]: clonedNpc };
-          effectiveCellId = `npc:${clonedId}`;
-          newlySelectedEventId = clonedId;
-        } else {
-          newlySelectedEventId = srcId;
         }
       }
-    }
 
-    const nextFloorGrid = cloneGrid(targetFloor.grid);
-    nextFloorGrid[y][x] = effectiveCellId;
+      if (isTargetFloor) {
+        if (!nextGrid) nextGrid = cloneGrid(fl.grid);
+        nextGrid[y][x] = cellId;
+        mutated = true;
+      }
 
-    const nextFloorDef: FloorDef = {
-      ...targetFloor,
-      grid: nextFloorGrid,
-      ...(effectiveCellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
-      ...(effectiveCellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
-    };
+      if (!mutated || !nextGrid) return fl;
 
-    const nextFloors = [...project.floors];
-    nextFloors[floorIdx] = nextFloorDef;
+      return {
+        ...fl,
+        grid: nextGrid,
+        ...(isTargetFloor && cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+        ...(isTargetFloor && cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+      };
+    });
+
+    const nextFloorDef = nextFloors[floorIdx];
 
     const nextProject: TowerProjectData = {
       ...project,
       meta: { ...project.meta, updatedAt: new Date().toISOString() },
-      ...(nextNpcs ? { npcs: nextNpcs } : {}),
       floors: nextFloors,
     };
     persistProject(nextProject);
 
-    // Live sync into Play Mode runtime grid so switching back takes effect immediately
+    // Live sync into Play Mode runtime grids (including clearing old NPC/event positions across floors!)
     const nextRuntimeGrids = { ...runtime.floorGrids };
+    if (isIndependentNpc) {
+      for (const [fKey, rtGridSrc] of Object.entries(nextRuntimeGrids)) {
+        const fNum = Number(fKey);
+        let clonedRt: CellId[][] | null = null;
+        for (let ry = 0; ry < rtGridSrc.length; ry++) {
+          for (let rx = 0; rx < rtGridSrc[ry].length; rx++) {
+            if (fNum === floorNumber && rx === x && ry === y) continue;
+            if (rtGridSrc[ry][rx] === cellId) {
+              if (!clonedRt) clonedRt = cloneGrid(rtGridSrc);
+              clonedRt[ry][rx] = 'floor';
+            }
+          }
+        }
+        if (clonedRt) {
+          nextRuntimeGrids[fNum] = clonedRt;
+        }
+      }
+    }
+
     if (nextRuntimeGrids[floorNumber]) {
       const rtGrid = cloneGrid(nextRuntimeGrids[floorNumber]);
       if (y < rtGrid.length && x < rtGrid[0].length) {
-        rtGrid[y][x] = effectiveCellId;
+        rtGrid[y][x] = cellId;
         nextRuntimeGrids[floorNumber] = rtGrid;
       }
     }
 
     const nextRuntimeStairs = { ...(runtime.floorStairs ?? {}) };
-    if (effectiveCellId === 'stairs_up' || effectiveCellId === 'stairs_down') {
+    if (cellId === 'stairs_up' || cellId === 'stairs_down') {
       const existing = nextRuntimeStairs[floorNumber] ?? {
         upStairPos: nextFloorDef.upStairPos,
         downStairPos: nextFloorDef.downStairPos,
       };
       nextRuntimeStairs[floorNumber] = {
         ...existing,
-        ...(effectiveCellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
-        ...(effectiveCellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
+        ...(cellId === 'stairs_up' ? { upStairPos: { x, y } } : {}),
+        ...(cellId === 'stairs_down' ? { downStairPos: { x, y } } : {}),
       };
     }
 

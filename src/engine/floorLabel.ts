@@ -6,6 +6,8 @@ export const TOP_FLOOR_NUMBER = 51;
 export const BOTTOM_FLOOR_NUMBER = -1;
 /** 地面層樓層編號 */
 export const GROUND_FLOOR_NUMBER = 0;
+/** 25/F 固定賢者層樓層編號 */
+export const SAGE_FLOOR_NUMBER = 25;
 
 /**
  * 將樓層編號轉為玩家可見的樓層名稱：
@@ -19,10 +21,11 @@ export function formatFloorLabel(floorNumber: number, style: '/F' | 'F' = '/F'):
   return style === 'F' ? `${floorNumber}F` : `${floorNumber}/F`;
 }
 
-/** 隨機生成模式下仍允許於地圖編輯器編輯的樓層（0/F、最頂層、最底層） */
+/** 隨機生成模式下仍允許於地圖編輯器編輯的固定樓層（0/F、25/F、最頂層、最底層） */
 export function isRandomModeEditableFloor(floorNumber: number): boolean {
   return (
     floorNumber === GROUND_FLOOR_NUMBER ||
+    floorNumber === SAGE_FLOOR_NUMBER ||
     floorNumber === TOP_FLOOR_NUMBER ||
     floorNumber === BOTTOM_FLOOR_NUMBER
   );

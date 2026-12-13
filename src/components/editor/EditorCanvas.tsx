@@ -326,7 +326,7 @@ export function EditorCanvas({ onEditEvent }: EditorCanvasProps) {
                 {formatFloorLabel(floorDef.floorNumber)} 已鎖定
               </div>
               <div className="text-[11px] leading-relaxed text-[#b8c0cf]">
-                已啟用隨機生成模式，此樓層由系統每局隨機生成，不允許編輯。僅 0/F、最頂層、最底層可編輯。
+                已啟用隨機生成模式，此樓層由系統每局隨機生成，不允許編輯。僅 0/F、25/F、最頂層、最底層可編輯。
               </div>
             </div>
           </div>
