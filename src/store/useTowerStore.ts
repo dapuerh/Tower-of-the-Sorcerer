@@ -163,6 +163,8 @@ interface TowerStore {
   setJsonModalOpen: (open: boolean) => void;
   isAssetModalOpen: boolean;
   setAssetModalOpen: (open: boolean) => void;
+  isVariableListOpen: boolean;
+  setVariableListOpen: (open: boolean) => void;
 
   // Visual combat feedback & live battle / event sessions
   effects: FloatingEffect[];
@@ -199,6 +201,7 @@ interface TowerStore {
   finishBattle: () => void;
   showWarningMessage: (text: string) => void;
   applyDeveloperCheat: (payload: DeveloperCheatPayload) => void;
+  setRuntimeVariables: (values: Record<string, number>) => void;
   restartGame: () => void;
   restartGameSameSeed: () => void;
   teleportFloor: (floorNumber: number) => void;
@@ -369,6 +372,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   setJsonModalOpen: (open) => set({ isJsonModalOpen: IS_STANDARD_EDITION ? false : open }),
   isAssetModalOpen: false,
   setAssetModalOpen: (open) => set({ isAssetModalOpen: IS_STANDARD_EDITION ? false : open }),
+  isVariableListOpen: false,
+  setVariableListOpen: (open) => set({ isVariableListOpen: IS_STANDARD_EDITION ? false : open }),
 
   effects: [],
   combatFlash: null,
@@ -399,6 +404,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       isSaveLoadOpen: false,
       isJsonModalOpen: false,
       isAssetModalOpen: false,
+      isVariableListOpen: false,
     });
   },
 
@@ -814,6 +820,21 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       activeEvent: null,
       runtime: gateCheck.runtime,
       playScreen: 'playing',
+    });
+  },
+
+  setRuntimeVariables: (values) => {
+    if (IS_STANDARD_EDITION) return;
+    const { runtime, project } = get();
+    const varChanges = Object.entries(values).map(([variable, amount]) => ({
+      variable,
+      op: 'set' as const,
+      amount: Number.isFinite(amount) ? amount : 0,
+    }));
+    const varApplied = applyVariableChanges(runtime, project, varChanges);
+    const gateCheck = applyAutoOpenIronGates(varApplied.runtime, project);
+    set({
+      runtime: gateCheck.runtime,
     });
   },
 

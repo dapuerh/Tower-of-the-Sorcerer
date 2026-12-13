@@ -430,9 +430,6 @@ export function finalizeEventSession(
   } else {
     parts.push(`與【${session.npcName}】結束對話`);
   }
-  if (session.varChangeLogs.length > 0) {
-    parts.push(`變量更新：${session.varChangeLogs.join('、')}`);
-  }
   if (session.appearedNotices.length > 0) {
     parts.push(session.appearedNotices.join(' '));
   }
@@ -443,13 +440,11 @@ export function finalizeEventSession(
   const effectLabel =
     session.appearedNotices.length > 0
       ? '新角色現身!'
-      : session.varChangeLogs.length > 0
-        ? session.varChangeLogs[session.varChangeLogs.length - 1]
-        : session.eventKind === 'blank_event'
-          ? '觸發事件'
-          : shouldDisappear
-            ? '完成事件!'
-            : `${session.npcName}`;
+      : session.eventKind === 'blank_event'
+        ? '觸發事件'
+        : shouldDisappear
+          ? '完成事件!'
+          : `${session.npcName}`;
 
   return {
     runtime: {

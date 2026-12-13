@@ -379,18 +379,18 @@ export function createDefaultTowerProject(): TowerProjectData {
           {
             id: 'dlg_jack_2',
             speaker: '0/F 傑克',
-            text: '另外，聽說只要【變量名稱001】達到 5 或以上，我就能在 25/F 現身協助你。要現在聊聊嗎？',
+            text: '若我們之間的羈絆足夠深厚，我也許能在 25/F 與你再度會合。要現在聊聊嗎？',
             choices: [
               {
                 id: 'choice_jack_1',
-                label: '與傑克深入交流（變量名稱001 +1）',
+                label: '與傑克深入交流',
                 variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 1 }],
                 responseText: '傑克：「太棒了！我們的默契又提升了一點！」',
                 endDialogue: true,
               },
               {
                 id: 'choice_jack_2',
-                label: '約定在 25/F 會合（變量名稱001 +5）',
+                label: '約定在 25/F 會合',
                 variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 5 }],
                 responseText: '傑克：「一言為定！我這就先一步前往 25/F 等你！」',
                 endDialogue: true,
@@ -413,12 +413,12 @@ export function createDefaultTowerProject(): TowerProjectData {
         spriteKey: 'npc_jack',
         eventKind: 'npc',
         dialogue:
-          '25/F 傑克：「太好了！你的【變量名稱001】已達到 5 以上，終於在 25/F 與我相會了！」',
+          '25/F 傑克：「太好了！我如約在 25/F 現身與你會合了！」',
         dialogues: [
           {
             id: 'dlg_jack25_1',
             speaker: '25/F 傑克',
-            text: '太好了！你的【變量名稱001】已經達到 5 或以上，我如約在 25/F 現身與你會合！',
+            text: '太好了！我如約在 25/F 現身與你會合了！',
           },
           {
             id: 'dlg_jack25_2',
@@ -427,7 +427,7 @@ export function createDefaultTowerProject(): TowerProjectData {
             choices: [
               {
                 id: 'choice_jack25_1',
-                label: '記住情報（變量名稱001 +1）',
+                label: '記住情報',
                 variableChanges: [{ variable: '變量名稱001', op: 'add', amount: 1 }],
                 responseText: '25/F 傑克：「很好，繼續向塔頂邁進吧！」',
                 endDialogue: true,

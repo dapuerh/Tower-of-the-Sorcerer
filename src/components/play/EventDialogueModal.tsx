@@ -98,17 +98,9 @@ export function EventDialogueModal() {
           {displayText}
         </div>
 
-        {/* Live Variable Change / Newly Appeared NPC Badges */}
-        {(activeEvent.varChangeLogs.length > 0 || activeEvent.appearedNotices.length > 0) && (
+        {/* Newly Appeared NPC Badges (variable values/changes remain hidden in Play Mode) */}
+        {activeEvent.appearedNotices.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {activeEvent.varChangeLogs.map((log, i) => (
-              <span
-                key={`v-${i}`}
-                className="rounded border border-[#38bdf8]/45 bg-[#102536] px-2 py-0.5 text-[11px] font-medium text-[#7dd3fc]"
-              >
-                {log}
-              </span>
-            ))}
             {activeEvent.appearedNotices.map((notice, i) => (
               <span
                 key={`a-${i}`}

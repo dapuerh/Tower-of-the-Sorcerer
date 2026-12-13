@@ -3,7 +3,7 @@
   "meta": {
     "title": "終焉魔塔（15×15 · 53 層完整版）",
     "description": "共 53 層（最底層隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、最頂層固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
-    "updatedAt": "2026-12-13T07:50:24.287Z"
+    "updatedAt": "2026-12-13T10:04:39.489Z"
   },
   "config": {
     "gridWidth": 15,
@@ -148,11 +148,11 @@
         {
           "id": "dlg_jack_2",
           "speaker": "0/F 傑克",
-          "text": "另外，聽說只要【變量名稱001】達到 5 或以上，我就能在 25/F 現身協助你。要現在聊聊嗎？",
+          "text": "若我們之間的羈絆足夠深厚，我也許能在 25/F 與你再度會合。要現在聊聊嗎？",
           "choices": [
             {
               "id": "choice_jack_1",
-              "label": "與傑克深入交流（變量名稱001 +1）",
+              "label": "與傑克深入交流",
               "variableChanges": [
                 {
                   "variable": "變量名稱001",
@@ -165,7 +165,7 @@
             },
             {
               "id": "choice_jack_2",
-              "label": "約定在 25/F 會合（變量名稱001 +5）",
+              "label": "約定在 25/F 會合",
               "variableChanges": [
                 {
                   "variable": "變量名稱001",
@@ -193,12 +193,12 @@
       "name": "25/F 傑克",
       "spriteKey": "npc_jack",
       "eventKind": "npc",
-      "dialogue": "25/F 傑克：「太好了！你的【變量名稱001】已達到 5 以上，終於在 25/F 與我相會了！」",
+      "dialogue": "25/F 傑克：「太好了！我如約在 25/F 現身與你會合了！」",
       "dialogues": [
         {
           "id": "dlg_jack25_1",
           "speaker": "25/F 傑克",
-          "text": "太好了！你的【變量名稱001】已經達到 5 或以上，我如約在 25/F 現身與你會合！"
+          "text": "太好了！我如約在 25/F 現身與你會合了！"
         },
         {
           "id": "dlg_jack25_2",
@@ -207,7 +207,7 @@
           "choices": [
             {
               "id": "choice_jack25_1",
-              "label": "記住情報（變量名稱001 +1）",
+              "label": "記住情報",
               "variableChanges": [
                 {
                   "variable": "變量名稱001",

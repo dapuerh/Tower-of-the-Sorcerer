@@ -506,13 +506,18 @@ export function DeveloperCheatView() {
 
           {/* Live Runtime Variables ([變量名稱] / [變量數值]) */}
           <div className="border-t border-[#2b3344] pt-3">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#7dd3fc]">
                 劇情變量即時調整（變量名稱 / 變量數值）
               </span>
-              <span className="text-[10px] text-[#8d96a8]">
-                達標即觸發對應條件 NPC 現身（如 變量名稱001 ≥ 5 → 25/F 傑克）
-              </span>
+              <button
+                id="cheat-btn-open-variable-list"
+                type="button"
+                onClick={() => useTowerStore.getState().setVariableListOpen(true)}
+                className="rpg-btn rounded px-2.5 py-1 text-[11px] font-semibold text-[#7dd3fc] hover:border-[#38bdf8]"
+              >
+                開啟變量列表
+              </button>
             </div>
             {Object.keys(draft.variables ?? {}).length === 0 ? (
               <div className="rpg-inset rounded-md px-3 py-2 text-[11px] text-[#8d96a8]">

@@ -4,6 +4,7 @@ import {
   FileJson,
   Gamepad2,
   Image as ImageIcon,
+  ListFilter,
   Lock,
   Map as MapIcon,
   Wrench,
@@ -16,6 +17,7 @@ import {
   isDevSessionUnlocked,
 } from './components/common/DevPasswordGate';
 import { JsonIOModal } from './components/common/JsonIOModal';
+import { VariableListModal } from './components/common/VariableListModal';
 import { EditorView } from './components/editor/EditorView';
 import { ManagerView } from './components/manager/ManagerView';
 import { AiAutoPlayOverlay } from './components/play/AiAutoPlayOverlay';
@@ -32,6 +34,7 @@ export function App() {
   const setMode = useTowerStore((s) => s.setMode);
   const setJsonModalOpen = useTowerStore((s) => s.setJsonModalOpen);
   const setAssetModalOpen = useTowerStore((s) => s.setAssetModalOpen);
+  const setVariableListOpen = useTowerStore((s) => s.setVariableListOpen);
   const setShopOpen = useTowerStore((s) => s.setShopOpen);
   const setSaveLoadOpen = useTowerStore((s) => s.setSaveLoadOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
@@ -55,6 +58,7 @@ export function App() {
         setMonsterBookOpen(false);
         setJsonModalOpen(false);
         setAssetModalOpen(false);
+        setVariableListOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -67,6 +71,7 @@ export function App() {
     setMonsterBookOpen,
     setJsonModalOpen,
     setAssetModalOpen,
+    setVariableListOpen,
   ]);
 
   if (!devUnlocked) {
@@ -158,6 +163,16 @@ export function App() {
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button
+              id="btn-open-variable-list"
+              type="button"
+              onClick={() => setVariableListOpen(true)}
+              className="rpg-btn flex items-center gap-1.5 rounded-md border-[#38bdf8]/50 px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] hover:border-[#38bdf8]"
+            >
+              <ListFilter className="h-3.5 w-3.5" />
+              <span>變量列表</span>
+            </button>
+
+            <button
               id="btn-open-asset-manager"
               type="button"
               onClick={() => setAssetModalOpen(true)}
@@ -208,6 +223,7 @@ export function App() {
       <TeleporterModal />
       <JsonIOModal />
       <AssetManagerModal />
+      <VariableListModal />
       <AiAutoPlayOverlay />
     </div>
   );

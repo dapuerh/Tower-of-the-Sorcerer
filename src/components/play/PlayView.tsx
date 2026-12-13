@@ -74,6 +74,7 @@ export function PlayView() {
   const isMonsterBookOpen = useTowerStore((s) => s.isMonsterBookOpen);
   const isJsonModalOpen = useTowerStore((s) => s.isJsonModalOpen);
   const isAssetModalOpen = useTowerStore((s) => s.isAssetModalOpen);
+  const isVariableListOpen = useTowerStore((s) => s.isVariableListOpen);
   const setMonsterBookOpen = useTowerStore((s) => s.setMonsterBookOpen);
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
   const setSaveLoadOpen = useTowerStore((s) => s.setSaveLoadOpen);
@@ -100,6 +101,7 @@ export function PlayView() {
         isMonsterBookOpen ||
         isJsonModalOpen ||
         isAssetModalOpen ||
+        isVariableListOpen ||
         confirmRestartOpen ||
         confirmReturnTitleOpen
       ) {
@@ -160,6 +162,7 @@ export function PlayView() {
     isMonsterBookOpen,
     isJsonModalOpen,
     isAssetModalOpen,
+    isVariableListOpen,
     confirmRestartOpen,
     confirmReturnTitleOpen,
   ]);
