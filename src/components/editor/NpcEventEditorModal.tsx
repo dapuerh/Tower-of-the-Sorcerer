@@ -767,28 +767,40 @@ export function NpcEventEditorModal({ npcId, onClose }: NpcEventEditorModalProps
                           <label className="flex flex-col gap-1 text-[11px] text-[#b8c0cf] sm:col-span-3">
                             <span>選擇後流向</span>
                             <select
+                              id={`choice-flow-${idx}-${ci}`}
                               value={
-                                choice.endDialogue
-                                  ? 'end'
-                                  : typeof choice.nextLineIndex === 'number'
-                                    ? String(choice.nextLineIndex)
-                                    : 'next'
+                                choice.disappearOnEnd
+                                  ? 'end_disappear'
+                                  : choice.endDialogue
+                                    ? 'end'
+                                    : typeof choice.nextLineIndex === 'number'
+                                      ? String(choice.nextLineIndex)
+                                      : 'next'
                               }
                               onChange={(e) => {
                                 const val = e.target.value;
-                                if (val === 'end') {
+                                if (val === 'end_disappear') {
                                   handleUpdateChoice(idx, ci, {
                                     endDialogue: true,
+                                    disappearOnEnd: true,
+                                    nextLineIndex: null,
+                                  });
+                                } else if (val === 'end') {
+                                  handleUpdateChoice(idx, ci, {
+                                    endDialogue: true,
+                                    disappearOnEnd: false,
                                     nextLineIndex: null,
                                   });
                                 } else if (val === 'next') {
                                   handleUpdateChoice(idx, ci, {
                                     endDialogue: false,
+                                    disappearOnEnd: false,
                                     nextLineIndex: null,
                                   });
                                 } else {
                                   handleUpdateChoice(idx, ci, {
                                     endDialogue: false,
+                                    disappearOnEnd: false,
                                     nextLineIndex: Number(val),
                                   });
                                 }
@@ -797,6 +809,7 @@ export function NpcEventEditorModal({ npcId, onClose }: NpcEventEditorModalProps
                             >
                               <option value="next">繼續下一段</option>
                               <option value="end">直接結束對話</option>
+                              <option value="end_disappear">對話結束並從地圖消失</option>
                               {dialogues.map((_, targetIdx) => (
                                 <option key={targetIdx} value={String(targetIdx)}>
                                   跳至對話 #{targetIdx + 1}

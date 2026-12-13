@@ -341,16 +341,19 @@ export function selectEventChoice(
   const varChangeLogs = [...session.varChangeLogs, ...applied.changeLogs];
   const appearedNotices = [...session.appearedNotices, ...applied.appearedNotices];
 
-  const dest: number | 'end' = choice.endDialogue
-    ? 'end'
-    : typeof choice.nextLineIndex === 'number'
-      ? choice.nextLineIndex
-      : session.currentIndex + 1;
+  const shouldForceDisappear = Boolean(choice.disappearOnEnd);
+  const dest: number | 'end' =
+    choice.endDialogue || shouldForceDisappear
+      ? 'end'
+      : typeof choice.nextLineIndex === 'number'
+        ? choice.nextLineIndex
+        : session.currentIndex + 1;
 
   const updatedSession: ActiveEventSession = {
     ...session,
     varChangeLogs,
     appearedNotices,
+    forceDisappearOnEnd: Boolean(session.forceDisappearOnEnd || shouldForceDisappear),
   };
 
   if (choice.responseText && choice.responseText.trim()) {
@@ -377,7 +380,8 @@ export function finalizeEventSession(
   const currentGrid = runtime.floorGrids[session.floor];
 
   let nextFloorGrids = runtime.floorGrids;
-  const shouldDisappear = npc ? npc.disappearAfterTalk !== false : false;
+  const npcDefaultDisappear = npc ? npc.disappearAfterTalk !== false : false;
+  const shouldDisappear = Boolean(session.forceDisappearOnEnd) || npcDefaultDisappear;
 
   if (currentGrid && shouldDisappear) {
     const cloned = currentGrid.map((row) => [...row]);
@@ -401,7 +405,7 @@ export function finalizeEventSession(
       : runtime.flags;
 
   const nextHeroPos =
-    session.heroSteppedOn || (session.eventKind === 'npc' && shouldDisappear)
+    session.heroSteppedOn || (session.eventKind === 'npc' && npcDefaultDisappear)
       ? { ...session.pos }
       : runtime.hero.pos;
 

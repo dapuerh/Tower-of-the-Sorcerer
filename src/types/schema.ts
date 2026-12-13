@@ -133,6 +133,8 @@ export interface DialogueChoice {
   nextLineIndex?: number | null;
   /** 若為 true，選擇後直接結束事件對話 */
   endDialogue?: boolean;
+  /** 若為 true，選擇後結束對話並將此 NPC / 事件從地圖移除 */
+  disappearOnEnd?: boolean;
 }
 
 /** 單段對話內容 */
@@ -182,6 +184,8 @@ export interface ActiveEventSession {
   varChangeLogs: string[];
   appearedNotices: string[];
   heroSteppedOn: boolean;
+  /** 若選項指定「對話結束並從地圖消失」，於結束會話時強制清除該格物件 */
+  forceDisappearOnEnd?: boolean;
 }
 
 export type EndingType = 'normal_end' | 'true_end';
