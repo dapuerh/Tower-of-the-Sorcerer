@@ -195,7 +195,7 @@ export function PortableExeModal({ open, onClose }: PortableExeModalProps) {
             <div className="flex flex-col gap-2 text-xs text-[#b8c0cf]">
               <p className="text-[11px] leading-relaxed text-[#98a1b2]">
                 尚未在 GitHub Releases 找到 <code className="text-[#f2ca74]">{expectedFileName}</code>。
-                若剛建立或更新專案，請先按「上傳至 GitHub」，再點擊下方按鈕啟動 Tauri 雲端打包（約 3–5 分鐘完成並自動發佈至此下載）。
+                若剛建立或更新專案，請先按「保存並上傳至 GitHub」，再點擊下方按鈕啟動 Tauri 雲端打包（約 3–5 分鐘完成並自動發佈至此下載）。
               </p>
               <a
                 href={releasesPageUrl}
@@ -218,7 +218,7 @@ export function PortableExeModal({ open, onClose }: PortableExeModalProps) {
           <label className="flex flex-col gap-1 text-[11px] text-[#98a1b2]">
             <span className="flex items-center gap-1">
               <KeyRound className="h-3 w-3 text-[#d8a94b]" />
-              GitHub PAT（需具備 Actions 與 Contents 寫入權限；與「上傳至 GitHub」共用）
+              GitHub PAT（需具備 Actions 與 Contents 寫入權限；與「保存並上傳至 GitHub」共用）
             </span>
             <input
               id="portable-exe-github-token"

@@ -19,6 +19,8 @@ import {
   createFixedTowerProject,
   createRoguelikeTowerProject,
   getNextProjectId,
+  isSystemTemplateId,
+  isSystemTemplateProject,
   normalizeProjectId,
 } from '../data/projectFactory';
 import {
@@ -55,6 +57,7 @@ import {
 } from '../engine/gameLogic';
 import { applyAutoOpenIronGates } from '../engine/gates';
 import {
+  deleteLocalProjectFromIdb,
   getSaveSlotsStorageKey,
   loadMergedProjectRegistry,
   loadProjectByEntry,
@@ -62,6 +65,7 @@ import {
   persistProjectSaveSlots,
   saveLocalProjectToIdb,
   triggerDownloadProjectJson,
+  tryDeleteProjectFromDevDisk,
   trySaveProjectToDevDisk,
 } from '../engine/projectStorage';
 import { parseSeedCode } from '../engine/randomTower';
@@ -143,9 +147,10 @@ function getSlotsKeyForProject(project: TowerProjectData): string {
 }
 
 function persistProject(project: TowerProjectData): void {
+  // 系統樣板（play00 / roguelike00）僅允許在記憶體中試編輯，絕不寫入本機或磁碟
+  if (isSystemTemplateProject(project)) return;
   if (!IS_STANDARD_EDITION) {
     void saveLocalProjectToIdb(project);
-    void trySaveProjectToDevDisk(project);
   }
   try {
     const serialized = JSON.stringify(project);
@@ -153,7 +158,7 @@ function persistProject(project: TowerProjectData): void {
       localStorage.setItem(PROJECT_STORAGE_KEY, serialized);
     }
   } catch {
-    // 1010 層大專案已透過 IndexedDB 與磁碟保存，略過 localStorage 容量上限
+    // 1010 層大專案已透過 IndexedDB 暫存，略過 localStorage 容量上限
   }
 }
 
@@ -183,6 +188,9 @@ function upsertRegistryEntry(
   const next = registry.filter((item) => item.id !== entry.id);
   next.push(entry);
   return next.sort((a, b) => {
+    const aTpl = a.isSystemTemplate || isSystemTemplateId(a.id) ? 0 : 1;
+    const bTpl = b.isSystemTemplate || isSystemTemplateId(b.id) ? 0 : 1;
+    if (aTpl !== bTpl) return aTpl - bTpl;
     if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1;
     return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
@@ -205,14 +213,31 @@ interface TowerStore {
     options?: {
       projectId?: string;
       title?: string;
+      playTitle?: string;
       totalFloors?: number;
       dungeonFloors?: number;
     },
   ) => Promise<void>;
   openProjectEntry: (entry: ProjectEntryMeta) => Promise<boolean>;
   openImportedProjectFile: (jsonString: string) => Promise<{ ok: boolean; errors: string[] }>;
+  deleteProjectEntry: (entry: ProjectEntryMeta) => Promise<{ ok: boolean; message: string }>;
   returnToProjectHub: () => void;
-  saveActiveProjectToLocal: () => Promise<{ fileName: string; diskSaved: boolean }>;
+  updateProjectMeta: (patch: { title?: string; playTitle?: string }) => void;
+  saveActiveProjectToLocalhost: () => Promise<{
+    ok: boolean;
+    diskSaved: boolean;
+    filePath?: string;
+    message: string;
+    blocked?: boolean;
+    project?: TowerProjectData;
+  }>;
+  saveActiveProjectToLocal: () => Promise<{
+    ok: boolean;
+    fileName: string;
+    diskSaved: boolean;
+    blocked?: boolean;
+    message?: string;
+  }>;
 
   // Navigation & UI overlays
   mode: AppMode;
@@ -354,19 +379,23 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   createNewProject: async (projectMode, options) => {
     const existingIds = get().projectRegistry.map((e) => e.id);
     const desiredId = options?.projectId?.trim()
-      ? normalizeProjectId(projectMode, options.projectId)
+      ? normalizeProjectId(projectMode, options.projectId, false)
       : getNextProjectId(projectMode, existingIds);
     const created =
       projectMode === 'fixed'
         ? createFixedTowerProject({
             projectId: desiredId,
             title: options?.title,
+            playTitle: options?.playTitle,
             totalFloors: options?.totalFloors,
             dungeonFloors: options?.dungeonFloors,
+            allowSystemTemplate: false,
           })
         : createRoguelikeTowerProject({
             projectId: desiredId,
             title: options?.title,
+            playTitle: options?.playTitle,
+            allowSystemTemplate: false,
           });
     const meta = await saveLocalProjectToIdb(created);
     await trySaveProjectToDevDisk(created);
@@ -402,7 +431,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   openProjectEntry: async (entry) => {
     const loaded = await loadProjectByEntry(entry);
     if (!loaded) return false;
-    const meta = buildProjectEntryMeta(loaded, entry.source ?? 'local');
+    const isTemplate = Boolean(entry.isSystemTemplate) || isSystemTemplateId(entry.id) || isSystemTemplateProject(loaded);
+    const meta = buildProjectEntryMeta(loaded, isTemplate ? 'repo' : entry.source ?? 'local');
     const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
     const startFloor =
       loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
@@ -438,7 +468,22 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       if (!res.valid || !res.data) {
         return { ok: false, errors: res.errors };
       }
-      const loaded = res.data;
+      let loaded = res.data;
+      // 若匯入的 JSON 編號為系統樣板（play00 / roguelike00），自動分配下一個使用者編號避免覆寫樣板
+      if (isSystemTemplateProject(loaded)) {
+        const mode = getProjectMode(loaded);
+        const existingIds = get().projectRegistry.map((e) => e.id);
+        const nextId = getNextProjectId(mode, existingIds);
+        loaded = {
+          ...loaded,
+          meta: {
+            ...loaded.meta,
+            projectId: nextId,
+            isSystemTemplate: false,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+      }
       const meta = await saveLocalProjectToIdb(loaded);
       await trySaveProjectToDevDisk(loaded);
       persistProject(loaded);
@@ -476,6 +521,18 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       };
     }
   },
+  deleteProjectEntry: async (entry) => {
+    if (entry.isSystemTemplate || isSystemTemplateId(entry.id)) {
+      return { ok: false, message: '系統樣板（play00 / roguelike00）不可刪除。' };
+    }
+    await deleteLocalProjectFromIdb(entry.id);
+    await tryDeleteProjectFromDevDisk(entry);
+    set((s) => ({
+      projectRegistry: s.projectRegistry.filter((item) => item.id !== entry.id),
+    }));
+    await get().refreshProjectRegistry();
+    return { ok: true, message: `已刪除專案 ${entry.id}。` };
+  },
   returnToProjectHub: () => {
     if (IS_STANDARD_EDITION) return;
     set({
@@ -495,16 +552,88 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     });
     void get().refreshProjectRegistry();
   },
-  saveActiveProjectToLocal: async () => {
+  updateProjectMeta: (patch) => {
+    const { project, projectRegistry } = get();
+    const isTemplate = isSystemTemplateProject(project);
+    const nextProject: TowerProjectData = {
+      ...project,
+      meta: {
+        ...project.meta,
+        // 文件編號（projectId）、模式（projectMode）與樣板標記永遠鎖定，不允許更改
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.playTitle !== undefined ? { playTitle: patch.playTitle } : {}),
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    persistProject(nextProject);
+    const meta = buildProjectEntryMeta(nextProject, isTemplate ? 'repo' : 'local');
+    set({
+      project: nextProject,
+      activeProjectMeta: meta,
+      ...(isTemplate ? {} : { projectRegistry: upsertRegistryEntry(projectRegistry, meta) }),
+    });
+  },
+  saveActiveProjectToLocalhost: async () => {
+    const current = get().project;
+    if (isSystemTemplateProject(current)) {
+      return {
+        ok: false,
+        diskSaved: false,
+        blocked: true,
+        message: '系統樣板（play00 / roguelike00）不允許儲存，僅能透過 Antigravity 提出指令修改。',
+      };
+    }
     const stamped = get().applyAndSaveProject();
     const meta = await saveLocalProjectToIdb(stamped);
     const disk = await trySaveProjectToDevDisk(stamped);
-    const fileName = triggerDownloadProjectJson(stamped);
     set((s) => ({
-      activeProjectMeta: meta,
-      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      activeProjectMeta: { ...meta, source: disk.ok ? 'repo' : 'local' },
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, {
+        ...meta,
+        source: disk.ok ? 'repo' : 'local',
+      }),
     }));
-    return { fileName, diskSaved: disk.ok };
+    if (disk.ok) {
+      return {
+        ok: true,
+        diskSaved: true,
+        filePath: disk.filePath,
+        project: stamped,
+        message: `已成功保存至 Localhost（${disk.filePath}）！`,
+      };
+    }
+    return {
+      ok: true,
+      diskSaved: false,
+      filePath: meta.filePath,
+      project: stamped,
+      message: disk.error
+        ? `Localhost 寫入失敗（${disk.error}），已暫存於瀏覽器本機。`
+        : '目前無法連線至 Localhost 伺服器（線上版環境），已暫存於瀏覽器本機（IndexedDB）。',
+    };
+  },
+  saveActiveProjectToLocal: async () => {
+    const current = get().project;
+    if (isSystemTemplateProject(current)) {
+      return {
+        ok: false,
+        fileName: '',
+        diskSaved: false,
+        blocked: true,
+        message: '系統樣板（play00 / roguelike00）不允許儲存，僅能透過 Antigravity 提出指令修改。',
+      };
+    }
+    const localRes = await get().saveActiveProjectToLocalhost();
+    const stamped = localRes.project ?? current;
+    const fileName = triggerDownloadProjectJson(stamped);
+    return {
+      ok: true,
+      fileName,
+      diskSaved: localRes.diskSaved,
+      message: localRes.diskSaved
+        ? `已保存 ${fileName} 至本機下載與 Localhost（${localRes.filePath}）`
+        : `已匯出下載 ${fileName} 並暫存於瀏覽器本機`,
+    };
   },
   shareCodeAlert: null,
   dismissShareCodeAlert: () => set({ shareCodeAlert: null }),
@@ -2146,14 +2275,31 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       if (!res.valid || !res.data) {
         return { ok: false, errors: res.errors };
       }
-      const loaded = res.data;
+      const current = get().project;
+      const lockedMode = getProjectMode(current);
+      const lockedId = normalizeProjectId(lockedMode, current.meta.projectId, true);
+      const isTemplate = isSystemTemplateProject(current);
+      // 匯入至已開啟專案時，保持原本鎖定的文件編號、版本模式與系統樣板保護狀態
+      const loaded: TowerProjectData = {
+        ...res.data,
+        meta: {
+          ...res.data.meta,
+          projectId: lockedId,
+          projectMode: lockedMode,
+          ...(isTemplate ? { isSystemTemplate: true } : { isSystemTemplate: false }),
+        },
+        config: {
+          ...res.data.config,
+          randomMode: lockedMode === 'roguelike',
+        },
+      };
       persistProject(loaded);
-      const meta = buildProjectEntryMeta(loaded, 'local');
+      const meta = buildProjectEntryMeta(loaded, isTemplate ? 'repo' : 'local');
       const syncSaves = loadSaveSlotsSync(loaded);
       set((s) => ({
         project: loaded,
         activeProjectMeta: meta,
-        projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+        ...(isTemplate ? {} : { projectRegistry: upsertRegistryEntry(s.projectRegistry, meta) }),
         runtime: createInitialRuntime(loaded),
         saveSlots: syncSaves,
         editingFloorNumber:
@@ -2182,8 +2328,11 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
   applyAndSaveProject: () => {
     const { project, projectRegistry } = get();
+    if (isSystemTemplateProject(project)) {
+      return project;
+    }
     const mode = getProjectMode(project);
-    const projectId = normalizeProjectId(mode, project.meta.projectId);
+    const projectId = normalizeProjectId(mode, project.meta.projectId, false);
     const stampedProject: TowerProjectData = {
       ...project,
       meta: {
@@ -2261,17 +2410,28 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   resetToDefaultProject: () => {
     const current = get().project;
     const mode = getProjectMode(current);
-    const projectId = normalizeProjectId(mode, current.meta.projectId);
+    const isTemplate = isSystemTemplateProject(current);
+    const projectId = normalizeProjectId(mode, current.meta.projectId, isTemplate);
     const fresh =
       mode === 'fixed'
-        ? createFixedTowerProject({ projectId, title: current.meta.title })
-        : createRoguelikeTowerProject({ projectId, title: current.meta.title });
+        ? createFixedTowerProject({
+            projectId,
+            title: current.meta.title,
+            playTitle: current.meta.playTitle,
+            allowSystemTemplate: isTemplate,
+          })
+        : createRoguelikeTowerProject({
+            projectId,
+            title: current.meta.title,
+            playTitle: current.meta.playTitle,
+            allowSystemTemplate: isTemplate,
+          });
     persistProject(fresh);
-    const meta = buildProjectEntryMeta(fresh, 'local');
+    const meta = buildProjectEntryMeta(fresh, isTemplate ? 'repo' : 'local');
     set((s) => ({
       project: fresh,
       activeProjectMeta: meta,
-      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      ...(isTemplate ? {} : { projectRegistry: upsertRegistryEntry(s.projectRegistry, meta) }),
       runtime: createInitialRuntime(fresh),
       editingFloorNumber:
         fresh.floors.find((f) => f.floorNumber === 0)?.floorNumber ??

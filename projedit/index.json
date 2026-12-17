@@ -1,24 +1,28 @@
 {
-  "updatedAt": "2026-12-13T14:26:16.426Z",
+  "updatedAt": "2026-12-17T04:31:30.101Z",
   "projects": [
     {
-      "id": "play01",
+      "id": "play00",
       "mode": "fixed",
-      "slug": "play-01",
-      "filePath": "projedit/play/play01.json",
-      "title": "魔塔 | 固定樓層版 (play01)",
+      "slug": "play-00",
+      "filePath": "projedit/play/play00.json",
+      "title": "魔塔 | 固定樓層版 (系統樣板)",
+      "playTitle": "魔塔 | Tower of the Sorcerer",
+      "isSystemTemplate": true,
       "floorCount": 100,
-      "updatedAt": "2026-12-13T14:25:53.918Z",
+      "updatedAt": "2026-12-17T04:09:44.858Z",
       "source": "repo"
     },
     {
-      "id": "roguelike01",
+      "id": "roguelike00",
       "mode": "roguelike",
-      "slug": "roguelike-01",
-      "filePath": "projedit/roguelike/roguelike01.json",
-      "title": "魔塔 | Roguelike 隨機生成版 (roguelike01)",
+      "slug": "roguelike-00",
+      "filePath": "projedit/play/roguelike00.json",
+      "title": "魔塔 | 隨機生成版 (系統樣板)",
+      "playTitle": "魔塔 | Tower of the Sorcerer",
+      "isSystemTemplate": true,
       "floorCount": 53,
-      "updatedAt": "2026-12-13T10:04:39.489Z",
+      "updatedAt": "2026-12-17T04:09:44.879Z",
       "source": "repo"
     }
   ]

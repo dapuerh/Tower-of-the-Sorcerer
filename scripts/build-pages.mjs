@@ -35,25 +35,47 @@ function projectIdToSlug(projectId) {
   return clean.replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'play-01';
 }
 
+const SYSTEM_TEMPLATE_IDS = new Set(['play00', 'roguelike00']);
+
 function scanProjects() {
   const entries = [];
-  const scanFolder = (dir, mode, folder) => {
+  const scanFolder = (dir, defaultMode, folder) => {
     if (!fs.existsSync(dir)) return;
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith('.json')) continue;
       const fullPath = path.join(dir, file);
       if (!fs.statSync(fullPath).isFile()) continue;
       const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
-      const id = path.basename(file, '.json');
+      const id = path.basename(file, '.json').toLowerCase();
+      const mode =
+        parsed?.meta?.projectMode === 'fixed' || parsed?.meta?.projectMode === 'roguelike'
+          ? parsed.meta.projectMode
+          : id.startsWith('roguelike')
+            ? 'roguelike'
+            : id.startsWith('play')
+              ? 'fixed'
+              : typeof parsed?.config?.randomMode === 'boolean'
+                ? parsed.config.randomMode
+                  ? 'roguelike'
+                  : 'fixed'
+                : defaultMode;
+      const isSystemTemplate =
+        Boolean(parsed?.meta?.isSystemTemplate) || SYSTEM_TEMPLATE_IDS.has(id);
+      const playTitle =
+        typeof parsed?.meta?.playTitle === 'string' && parsed.meta.playTitle.trim()
+          ? parsed.meta.playTitle.trim()
+          : undefined;
       entries.push({
         id,
         mode,
         slug: projectIdToSlug(id),
-        filePath: `projedit/${folder}/${id}.json`,
+        filePath: `projedit/${folder}/${file}`,
         absPath: fullPath,
         title:
           parsed?.meta?.title ||
           (mode === 'fixed' ? `固定樓層魔塔 (${id})` : `隨機生成魔塔 (${id})`),
+        ...(playTitle ? { playTitle } : {}),
+        ...(isSystemTemplate ? { isSystemTemplate: true } : {}),
         floorCount: Array.isArray(parsed?.floors) ? parsed.floors.length : 0,
         updatedAt: parsed?.meta?.updatedAt || fs.statSync(fullPath).mtime.toISOString(),
         source: 'repo',
@@ -63,6 +85,9 @@ function scanProjects() {
   scanFolder(playDir, 'fixed', 'play');
   scanFolder(roguelikeDir, 'roguelike', 'roguelike');
   entries.sort((a, b) => {
+    const aTpl = a.isSystemTemplate ? 0 : 1;
+    const bTpl = b.isSystemTemplate ? 0 : 1;
+    if (aTpl !== bTpl) return aTpl - bTpl;
     if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1;
     return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
@@ -115,14 +140,14 @@ for (const proj of projects) {
   fs.cpSync(tempStandardDir, outDir, { recursive: true });
   fs.copyFileSync(proj.absPath, path.join(outDir, 'tower-project.json'));
 
-  // 客製化該頁面的 <title>
+  // 客製化該頁面的 <title>（優先使用後台設定的遊玩窗口標題）
   const indexHtmlPath = path.join(outDir, 'index.html');
   if (fs.existsSync(indexHtmlPath)) {
     const html = fs.readFileSync(indexHtmlPath, 'utf-8');
-    const safeTitle = String(proj.title).replace(/[<>&]/g, '');
+    const safeTitle = String(proj.playTitle || proj.title).replace(/[<>&]/g, '');
     fs.writeFileSync(
       indexHtmlPath,
-      html.replace(/<title>.*?<\/title>/, `<title>${safeTitle} | 魔塔 Tower of the Sorcerer</title>`),
+      html.replace(/<title>.*?<\/title>/, `<title>${safeTitle}</title>`),
       'utf-8',
     );
   }
@@ -143,7 +168,7 @@ execFileSync(npxCmd, ['vite', 'build'], {
 
 // 3. 產生相容舊連結的重導向頁 (/Roguelike/ -> ../roguelike-01/, /Roguelike/dev/ -> ../../dev/)
 const defaultRoguelikeSlug =
-  projects.find((p) => p.mode === 'roguelike')?.slug ?? projects[0]?.slug ?? 'roguelike-01';
+  projects.find((p) => p.mode === 'roguelike')?.slug ?? projects[0]?.slug ?? 'roguelike-00';
 const makeRedirectHtml = (targetHref, label) => `<!doctype html>
 <html lang="zh-Hant">
   <head>

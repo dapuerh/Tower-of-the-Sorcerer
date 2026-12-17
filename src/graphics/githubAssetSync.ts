@@ -2,6 +2,7 @@ import {
   buildProjectEntryMeta,
   getProjectFilePath,
   getProjectPublicPlayUrl,
+  isSystemTemplateProject,
   normalizeProjectId,
 } from '../data/projectFactory';
 import { getProjectMode } from '../engine/floorLabel';
@@ -434,6 +435,13 @@ export async function syncProjectFileToGithub(
   const branch = config.branch.trim() || DEFAULT_GITHUB_BRANCH;
   const token = config.token.trim();
 
+  if (isSystemTemplateProject(project)) {
+    return {
+      ok: false,
+      message: '系統樣板（play00 / roguelike00）不允許儲存或上傳至 GitHub，僅能透過 Antigravity 提出指令修改。',
+    };
+  }
+
   if (!token) {
     return {
       ok: false,
@@ -442,7 +450,7 @@ export async function syncProjectFileToGithub(
   }
 
   const mode = getProjectMode(project);
-  const projectId = normalizeProjectId(mode, project.meta.projectId);
+  const projectId = normalizeProjectId(mode, project.meta.projectId, false);
   const targetPath = getProjectFilePath(mode, projectId);
   const indexPath = 'projedit/index.json';
   const publicPlayUrl = getProjectPublicPlayUrl(mode, projectId, owner, repo);

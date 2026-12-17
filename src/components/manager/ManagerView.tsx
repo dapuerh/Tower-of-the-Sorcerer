@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { CloudUpload, Package, Skull } from 'lucide-react';
+import { CloudUpload, HardDrive, Package, Skull } from 'lucide-react';
+import { isSystemTemplateProject } from '../../data/projectFactory';
 import { useTowerStore } from '../../store/useTowerStore';
 import { GithubProjectUploadModal } from '../common/GithubProjectUploadModal';
 import { DamageSimulatorBar } from './DamageSimulatorBar';
@@ -7,16 +8,28 @@ import { ItemTable } from './ItemTable';
 import { MonsterTable } from './MonsterTable';
 
 export function ManagerView() {
-  const initialHero = useTowerStore((s) => s.project.config.initialHero);
-  const applyAndSaveProject = useTowerStore((s) => s.applyAndSaveProject);
+  const project = useTowerStore((s) => s.project);
+  const initialHero = project.config.initialHero;
+  const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
+  const isSystemTemplate = isSystemTemplateProject(project);
   const [subTab, setSubTab] = useState<'monsters' | 'items'>('monsters');
   const [simAtk, setSimAtk] = useState<number>(initialHero.atk);
   const [simDef, setSimDef] = useState<number>(initialHero.def);
   const [simHp, setSimHp] = useState<number>(initialHero.hp);
   const [isGithubUploadOpen, setGithubUploadOpen] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const templateTooltip =
+    '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改';
+
+  const handleSaveLocalhost = async () => {
+    const res = await saveActiveProjectToLocalhost();
+    setSaveNotice(res.message);
+    window.setTimeout(() => setSaveNotice(null), 3800);
+  };
 
   const handleOpenGithubUpload = () => {
-    applyAndSaveProject();
+    if (isSystemTemplate) return;
     setGithubUploadOpen(true);
   };
 
@@ -52,15 +65,35 @@ export function ManagerView() {
           </button>
         </div>
 
-        <button
-          id="manager-btn-save-upload-github"
-          type="button"
-          onClick={handleOpenGithubUpload}
-          className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold"
-        >
-          <CloudUpload className="h-3.5 w-3.5" />
-          套用儲存並上傳至 GitHub
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {saveNotice && (
+            <span className="rounded border border-[#44b878]/40 bg-[#142c22] px-2.5 py-1 text-[11px] font-semibold text-[#7fe3ab]">
+              {saveNotice}
+            </span>
+          )}
+          <button
+            id="manager-btn-save-localhost"
+            type="button"
+            disabled={isSystemTemplate}
+            onClick={() => void handleSaveLocalhost()}
+            title={isSystemTemplate ? templateTooltip : '保存目前修改至 Localhost（projedit/）'}
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#22d3ee]/60 px-3 py-2 text-xs font-bold text-[#67e8f9] hover:border-[#67e8f9] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <HardDrive className="h-3.5 w-3.5" />
+            保存至Localhost
+          </button>
+          <button
+            id="manager-btn-save-upload-github"
+            type="button"
+            disabled={isSystemTemplate}
+            onClick={handleOpenGithubUpload}
+            title={isSystemTemplate ? templateTooltip : '先保存至 Localhost，再上傳至 GitHub'}
+            className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <CloudUpload className="h-3.5 w-3.5" />
+            保存並上傳至 GitHub
+          </button>
+        </div>
       </div>
 
       {subTab === 'monsters' ? (

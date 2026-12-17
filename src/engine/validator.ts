@@ -204,12 +204,23 @@ export function validateTowerProject(raw: unknown): ValidationResult {
         }))
     : undefined;
 
+  const normalizedPlayTitle =
+    rawMeta && typeof rawMeta.playTitle === 'string' && rawMeta.playTitle.trim()
+      ? rawMeta.playTitle.trim()
+      : undefined;
+  const normalizedIsSystemTemplate =
+    Boolean(rawMeta?.isSystemTemplate) ||
+    rawProjectId.toLowerCase() === 'play00' ||
+    rawProjectId.toLowerCase() === 'roguelike00';
+
   const normalized: TowerProjectData = {
     schemaVersion: isFiniteNumber(raw.schemaVersion) ? raw.schemaVersion : 1,
     meta: {
       projectId: rawProjectId,
       projectMode: rawProjectMode,
       title: rawMeta && typeof rawMeta.title === 'string' ? rawMeta.title : '自訂魔塔專案',
+      ...(normalizedPlayTitle ? { playTitle: normalizedPlayTitle } : {}),
+      ...(normalizedIsSystemTemplate ? { isSystemTemplate: true } : {}),
       description: rawMeta && typeof rawMeta.description === 'string' ? rawMeta.description : '',
       updatedAt:
         rawMeta && typeof rawMeta.updatedAt === 'string'

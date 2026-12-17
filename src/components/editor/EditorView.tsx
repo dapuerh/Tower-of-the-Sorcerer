@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTowerStore } from '../../store/useTowerStore';
 import { GithubProjectUploadModal } from '../common/GithubProjectUploadModal';
 import { EditorCanvas } from './EditorCanvas';
 import { FloorBar } from './FloorBar';
@@ -11,7 +10,6 @@ import { RandomModeBar } from './RandomModeBar';
 import { VariableManagerModal } from './VariableManagerModal';
 
 export function EditorView() {
-  const applyAndSaveProject = useTowerStore((s) => s.applyAndSaveProject);
   const [isQuickTestOpen, setQuickTestOpen] = useState(false);
   const [isConfigOpen, setConfigOpen] = useState(false);
   const [isVariablesOpen, setVariablesOpen] = useState(false);
@@ -19,7 +17,6 @@ export function EditorView() {
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
   const handleOpenGithubUpload = () => {
-    applyAndSaveProject();
     setGithubUploadOpen(true);
   };
 

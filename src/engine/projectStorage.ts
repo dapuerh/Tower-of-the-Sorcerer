@@ -1,6 +1,8 @@
 import {
   buildProjectEntryMeta,
   getProjectFilePath,
+  isSystemTemplateId,
+  isSystemTemplateProject,
   normalizeProjectId,
 } from '../data/projectFactory';
 import { getProjectMode } from './floorLabel';
@@ -40,9 +42,12 @@ interface StoredProjectRecord {
   project: TowerProjectData;
 }
 
-/** 將魔塔專案寫入瀏覽器 IndexedDB（支援 1010 層大專案，不受 localStorage 5MB 限制） */
+/** 將魔塔專案寫入瀏覽器 IndexedDB（支援 1010 層大專案；系統樣板禁止覆寫） */
 export async function saveLocalProjectToIdb(project: TowerProjectData): Promise<ProjectEntryMeta> {
-  const meta = buildProjectEntryMeta(project, 'local');
+  const meta = buildProjectEntryMeta(project, isSystemTemplateProject(project) ? 'repo' : 'local');
+  if (isSystemTemplateProject(project)) {
+    return meta;
+  }
   const db = await openDb();
   if (db) {
     await new Promise<void>((resolve) => {
@@ -60,8 +65,26 @@ export async function saveLocalProjectToIdb(project: TowerProjectData): Promise<
   return meta;
 }
 
+/** 從 IndexedDB 刪除指定專案（系統樣板不可刪除） */
+export async function deleteLocalProjectFromIdb(projectId: string): Promise<boolean> {
+  if (isSystemTemplateId(projectId)) return false;
+  const db = await openDb();
+  if (!db) return true;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+      tx.objectStore(STORE_PROJECTS).delete(projectId);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** 從 IndexedDB 讀取指定專案 */
 export async function loadLocalProjectFromIdb(projectId: string): Promise<TowerProjectData | null> {
+  if (isSystemTemplateId(projectId)) return null;
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -79,7 +102,7 @@ export async function loadLocalProjectFromIdb(projectId: string): Promise<TowerP
   });
 }
 
-/** 列出所有存放在瀏覽器 IndexedDB 中的專案索引 */
+/** 列出所有存放在瀏覽器 IndexedDB 中的專案索引（排除系統樣板） */
 export async function listLocalProjectsFromIdb(): Promise<ProjectEntryMeta[]> {
   const db = await openDb();
   if (!db) return [];
@@ -89,7 +112,11 @@ export async function listLocalProjectsFromIdb(): Promise<ProjectEntryMeta[]> {
       const req = tx.objectStore(STORE_PROJECTS).getAll();
       req.onsuccess = () => {
         const list = (req.result as StoredProjectRecord[] | undefined) ?? [];
-        resolve(list.map((r) => ({ ...r.meta, source: 'local' as const })));
+        resolve(
+          list
+            .filter((r) => r?.meta?.id && !isSystemTemplateId(r.meta.id))
+            .map((r) => ({ ...r.meta, source: 'local' as const })),
+        );
       };
       req.onerror = () => resolve([]);
     } catch {
@@ -98,14 +125,17 @@ export async function listLocalProjectsFromIdb(): Promise<ProjectEntryMeta[]> {
   });
 }
 
-/** 若正在本地 Vite 開發伺服器執行，同步將專案檔案寫入磁碟 `projedit/<play|roguelike>/<id>.json`（缺資料夾自動建立） */
+/** 若正在本地 Vite 開發伺服器執行，同步將專案檔案寫入磁碟 `projedit/...`（系統樣板禁止寫入） */
 export async function trySaveProjectToDevDisk(
   project: TowerProjectData,
-): Promise<{ ok: boolean; filePath?: string }> {
+): Promise<{ ok: boolean; filePath?: string; error?: string }> {
   try {
+    if (isSystemTemplateProject(project)) {
+      return { ok: false, error: '系統樣板不允許儲存或覆寫。' };
+    }
     if (typeof window === 'undefined') return { ok: false };
     const mode = getProjectMode(project);
-    const id = normalizeProjectId(mode, project.meta.projectId);
+    const id = normalizeProjectId(mode, project.meta.projectId, false);
     const filePath = getProjectFilePath(mode, id);
     const res = await fetch('/api/projedit/save', {
       method: 'POST',
@@ -117,8 +147,41 @@ export async function trySaveProjectToDevDisk(
         project,
       }),
     });
-    if (!res.ok) return { ok: false };
+    if (!res.ok) {
+      let errMsg: string | undefined;
+      try {
+        const body = (await res.json()) as { error?: string };
+        errMsg = body.error;
+      } catch {
+        // ignore
+      }
+      return { ok: false, error: errMsg };
+    }
     return { ok: true, filePath };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** 透過本地 Vite 開發伺服器刪除指定專案檔（系統樣板禁止刪除） */
+export async function tryDeleteProjectFromDevDisk(
+  entry: ProjectEntryMeta,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (entry.isSystemTemplate || isSystemTemplateId(entry.id)) {
+      return { ok: false, error: '系統樣板不可刪除。' };
+    }
+    if (typeof window === 'undefined') return { ok: false };
+    const res = await fetch('/api/projedit/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: entry.id,
+        filePath: entry.filePath,
+      }),
+    });
+    if (!res.ok) return { ok: false };
+    return { ok: true };
   } catch {
     return { ok: false };
   }
@@ -134,7 +197,11 @@ export async function fetchPublishedProjectIndex(): Promise<ProjectEntryMeta[]> 
     if (apiRes.ok) {
       const data = (await apiRes.json()) as { projects?: ProjectEntryMeta[] };
       if (Array.isArray(data.projects)) {
-        return data.projects.map((p) => ({ ...p, source: 'repo' as const }));
+        return data.projects.map((p) => ({
+          ...p,
+          isSystemTemplate: Boolean(p.isSystemTemplate) || isSystemTemplateId(p.id),
+          source: 'repo' as const,
+        }));
       }
     }
   } catch {
@@ -151,7 +218,11 @@ export async function fetchPublishedProjectIndex(): Promise<ProjectEntryMeta[]> 
     if (res.ok) {
       const data = (await res.json()) as { projects?: ProjectEntryMeta[] };
       if (Array.isArray(data.projects)) {
-        return data.projects.map((p) => ({ ...p, source: 'repo' as const }));
+        return data.projects.map((p) => ({
+          ...p,
+          isSystemTemplate: Boolean(p.isSystemTemplate) || isSystemTemplateId(p.id),
+          source: 'repo' as const,
+        }));
       }
     }
   } catch {
@@ -161,10 +232,12 @@ export async function fetchPublishedProjectIndex(): Promise<ProjectEntryMeta[]> 
   return [];
 }
 
-/** 依 ProjectEntryMeta 讀取完整專案 JSON（優先讀本機較新修改，否則 fetch projedit/<folder>/<id>.json） */
+/** 依 ProjectEntryMeta 讀取完整專案 JSON（系統樣板一律從倉庫/磁碟讀取最新原檔） */
 export async function loadProjectByEntry(entry: ProjectEntryMeta): Promise<TowerProjectData | null> {
-  // Check local IndexedDB first if entry is marked local
-  if (entry.source === 'local') {
+  const isTemplate = Boolean(entry.isSystemTemplate) || isSystemTemplateId(entry.id);
+
+  // Check local IndexedDB first only for non-template local entries
+  if (!isTemplate && entry.source === 'local') {
     const localProj = await loadLocalProjectFromIdb(entry.id);
     if (localProj) return localProj;
   }
@@ -188,10 +261,11 @@ export async function loadProjectByEntry(entry: ProjectEntryMeta): Promise<Tower
     // Fallback to IndexedDB
   }
 
+  if (isTemplate) return null;
   return loadLocalProjectFromIdb(entry.id);
 }
 
-/** 合併倉庫專案清單與本機 IndexedDB 清單（以最新 updatedAt 為主並去重） */
+/** 合併倉庫專案清單與本機 IndexedDB 清單（系統樣板一律置頂且不允許被本機覆寫） */
 export async function loadMergedProjectRegistry(): Promise<ProjectEntryMeta[]> {
   const [repoList, localList] = await Promise.all([
     fetchPublishedProjectIndex(),
@@ -203,6 +277,7 @@ export async function loadMergedProjectRegistry(): Promise<ProjectEntryMeta[]> {
     merged.set(item.id, item);
   }
   for (const item of localList) {
+    if (isSystemTemplateId(item.id)) continue;
     const existing = merged.get(item.id);
     if (!existing || item.updatedAt >= existing.updatedAt) {
       merged.set(item.id, item);
@@ -210,8 +285,11 @@ export async function loadMergedProjectRegistry(): Promise<ProjectEntryMeta[]> {
   }
 
   return Array.from(merged.values()).sort((a, b) => {
+    const aTpl = a.isSystemTemplate || isSystemTemplateId(a.id) ? 0 : 1;
+    const bTpl = b.isSystemTemplate || isSystemTemplateId(b.id) ? 0 : 1;
+    if (aTpl !== bTpl) return aTpl - bTpl;
     if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1;
-    return a.id.localeCompare(b.id);
+    return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
 }
 

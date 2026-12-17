@@ -17,10 +17,27 @@ import type {
 } from '../types/schema';
 import { createDefaultTowerProject } from './defaultTower';
 
+/** 受保護的系統樣板專案 ID（不可刪除、不可儲存或上傳，僅能透過 Antigravity 提出指令修改） */
+export const SYSTEM_TEMPLATE_IDS = new Set(['play00', 'roguelike00']);
+
+export const DEFAULT_PLAY_WINDOW_TITLE = '魔塔 | Tower of the Sorcerer';
+
+export function isSystemTemplateId(projectId?: string | null): boolean {
+  if (!projectId) return false;
+  return SYSTEM_TEMPLATE_IDS.has(projectId.trim().toLowerCase());
+}
+
+export function isSystemTemplateProject(
+  project?: Pick<TowerProjectData, 'meta'> | null,
+): boolean {
+  if (!project) return false;
+  return Boolean(project.meta?.isSystemTemplate) || isSystemTemplateId(project.meta?.projectId);
+}
+
 /**
  * 將專案 ID 轉為 GitHub Pages 公開路徑 slug：
- * - `play01` -> `play-01`
- * - `roguelike01` -> `roguelike-01`
+ * - `play00` -> `play-00`, `play01` -> `play-01`
+ * - `roguelike00` -> `roguelike-00`, `roguelike01` -> `roguelike-01`
  */
 export function projectIdToSlug(projectId: string): string {
   const clean = projectId.trim().toLowerCase();
@@ -35,27 +52,44 @@ export function projectIdToSlug(projectId: string): string {
   return clean.replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'play-01';
 }
 
-/** 規範化專案 ID（預設 play01 / roguelike01 兩位數格式） */
-export function normalizeProjectId(mode: TowerProjectMode, rawId?: string): string {
+/**
+ * 規範化專案 ID（預設 play01 / roguelike01 兩位數格式）。
+ * `allowSystemTemplate = true` 時允許系統樣板編號 `00`（play00 / roguelike00）；
+ * 建立新專案時請傳入 `false` 以保留 00 給系統樣板。
+ */
+export function normalizeProjectId(
+  mode: TowerProjectMode,
+  rawId?: string,
+  allowSystemTemplate = true,
+): string {
   const prefix = mode === 'fixed' ? 'play' : 'roguelike';
+  const minNum = allowSystemTemplate ? 0 : 1;
   if (!rawId || !rawId.trim()) return `${prefix}01`;
   const clean = rawId.trim().toLowerCase();
   const numMatch = clean.match(/(\d+)$/);
   if (numMatch) {
-    const num = Math.max(1, Math.min(99, Number(numMatch[1]) || 1));
+    const parsed = Number(numMatch[1]);
+    const num = Math.max(minNum, Math.min(99, Number.isFinite(parsed) ? parsed : 1));
     return `${prefix}${String(num).padStart(2, '0')}`;
   }
-  return clean.replace(/[^a-z0-9_-]+/g, '') || `${prefix}01`;
+  const safe = clean.replace(/[^a-z0-9_-]+/g, '') || `${prefix}01`;
+  if (!allowSystemTemplate && SYSTEM_TEMPLATE_IDS.has(safe)) {
+    return `${prefix}01`;
+  }
+  return safe;
 }
 
-/** 取得專案於 projedit/ 的相對路徑 */
+/** 取得專案於 projedit/ 的相對路徑（系統樣板 play00 與 roguelike00 皆置於 projedit/play/） */
 export function getProjectFilePath(mode: TowerProjectMode, projectId: string): string {
+  const id = normalizeProjectId(mode, projectId, true);
+  if (id === 'roguelike00') {
+    return 'projedit/play/roguelike00.json';
+  }
   const folder = mode === 'fixed' ? 'play' : 'roguelike';
-  const id = normalizeProjectId(mode, projectId);
   return `projedit/${folder}/${id}.json`;
 }
 
-/** 自動推算下一個可用的兩位數專案 ID（play01, play02... / roguelike01, roguelike02...） */
+/** 自動推算下一個可用的兩位數專案 ID（由 01 開始：play01, play02... / roguelike01, roguelike02...） */
 export function getNextProjectId(mode: TowerProjectMode, existingIds: string[]): string {
   const prefix = mode === 'fixed' ? 'play' : 'roguelike';
   const used = new Set(existingIds.map((id) => id.trim().toLowerCase()));
@@ -73,7 +107,7 @@ export function getProjectPublicPlayUrl(
   owner = 'dapuerh',
   repo = 'Tower-of-the-Sorcerer',
 ): string {
-  const slug = projectIdToSlug(normalizeProjectId(mode, projectId));
+  const slug = projectIdToSlug(normalizeProjectId(mode, projectId, true));
   if (repo.toLowerCase().endsWith('.github.io')) {
     return `https://${repo}/${slug}/`;
   }
@@ -86,13 +120,16 @@ export function buildProjectEntryMeta(
   source: 'repo' | 'local' = 'local',
 ): ProjectEntryMeta {
   const mode = getProjectMode(project);
-  const id = normalizeProjectId(mode, project.meta.projectId);
+  const id = normalizeProjectId(mode, project.meta.projectId, true);
+  const isTemplate = isSystemTemplateProject(project);
   return {
     id,
     mode,
     slug: projectIdToSlug(id),
     filePath: getProjectFilePath(mode, id),
     title: project.meta.title || (mode === 'fixed' ? `固定樓層魔塔 (${id})` : `隨機生成魔塔 (${id})`),
+    ...(project.meta.playTitle?.trim() ? { playTitle: project.meta.playTitle.trim() } : {}),
+    ...(isTemplate ? { isSystemTemplate: true } : {}),
     floorCount: project.floors.length,
     updatedAt: project.meta.updatedAt || new Date().toISOString(),
     source,
@@ -172,11 +209,17 @@ export function createBlankFixedFloor(
 export function createFixedTowerProject(options?: {
   projectId?: string;
   title?: string;
+  playTitle?: string;
   totalFloors?: number;
   dungeonFloors?: number;
+  allowSystemTemplate?: boolean;
 }): TowerProjectData {
   const base = createDefaultTowerProject();
-  const projectId = normalizeProjectId('fixed', options?.projectId ?? 'play01');
+  const projectId = normalizeProjectId(
+    'fixed',
+    options?.projectId ?? 'play01',
+    Boolean(options?.allowSystemTemplate),
+  );
   const clampedTotal = Math.max(
     1,
     Math.min(FIXED_MAX_TOTAL_FLOORS, Math.floor(options?.totalFloors ?? FIXED_DEFAULT_TOTAL_FLOORS)),
@@ -312,12 +355,15 @@ export function createFixedTowerProject(options?: {
     };
   }
 
+  const isTemplate = isSystemTemplateId(projectId);
   return {
     ...base,
     meta: {
       projectId,
       projectMode: 'fixed',
       title: options?.title?.trim() || `魔塔固定樓層版 (${projectId})`,
+      playTitle: options?.playTitle?.trim() || DEFAULT_PLAY_WINDOW_TITLE,
+      ...(isTemplate ? { isSystemTemplate: true } : {}),
       description: `固定樓層版本（共 ${floors.length} 層，最高支援 1010 層：常規 0–999 層、地牢 -1~-9 層、最頂層、最底層）。`,
       updatedAt: new Date().toISOString(),
     },
@@ -339,9 +385,16 @@ export function createFixedTowerProject(options?: {
 export function createRoguelikeTowerProject(options?: {
   projectId?: string;
   title?: string;
+  playTitle?: string;
+  allowSystemTemplate?: boolean;
 }): TowerProjectData {
   const base = createDefaultTowerProject();
-  const projectId = normalizeProjectId('roguelike', options?.projectId ?? 'roguelike01');
+  const projectId = normalizeProjectId(
+    'roguelike',
+    options?.projectId ?? 'roguelike01',
+    Boolean(options?.allowSystemTemplate),
+  );
+  const isTemplate = isSystemTemplateId(projectId);
   return {
     ...base,
     meta: {
@@ -349,6 +402,8 @@ export function createRoguelikeTowerProject(options?: {
       projectId,
       projectMode: 'roguelike',
       title: options?.title?.trim() || `魔塔 Roguelike (${projectId})`,
+      playTitle: options?.playTitle?.trim() || DEFAULT_PLAY_WINDOW_TITLE,
+      ...(isTemplate ? { isSystemTemplate: true } : {}),
       updatedAt: new Date().toISOString(),
     },
     config: {

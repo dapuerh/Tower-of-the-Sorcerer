@@ -3,6 +3,7 @@ import { PlayView } from './components/play/PlayView';
 import { SaveLoadModal } from './components/play/SaveLoadModal';
 import { ShopModal } from './components/play/ShopModal';
 import { TeleporterModal } from './components/play/TeleporterModal';
+import { DEFAULT_PLAY_WINDOW_TITLE } from './data/projectFactory';
 import { getProjectMode } from './engine/floorLabel';
 import { useTowerStore } from './store/useTowerStore';
 
@@ -13,6 +14,11 @@ export function App() {
   const setTeleporterOpen = useTowerStore((s) => s.setTeleporterOpen);
   const setMonsterBookOpen = useTowerStore((s) => s.setMonsterBookOpen);
   const projectMode = getProjectMode(project);
+  const playTitle = project.meta.playTitle?.trim() || DEFAULT_PLAY_WINDOW_TITLE;
+
+  useEffect(() => {
+    document.title = playTitle;
+  }, [playTitle]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -53,8 +59,8 @@ export function App() {
               MT
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-wide text-[#f2ca74]">
-                魔塔 | Tower of the Sorcerer
+              <h1 id="play-window-title" className="text-base font-bold tracking-wide text-[#f2ca74]">
+                {playTitle}
               </h1>
               <p className="text-[11px] text-[#8d96a8]">
                 {projectMode === 'fixed'

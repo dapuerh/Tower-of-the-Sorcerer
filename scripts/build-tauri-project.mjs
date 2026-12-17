@@ -11,7 +11,7 @@ const projectRoot = path.resolve(import.meta.dirname, '..');
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  let projectId = process.env.TAURI_PROJECT_ID || 'roguelike01';
+  let projectId = process.env.TAURI_PROJECT_ID || 'roguelike00';
   for (let i = 0; i < args.length; i++) {
     if ((args[i] === '--project' || args[i] === '-p') && args[i + 1]) {
       projectId = args[i + 1];
@@ -60,13 +60,13 @@ execFileSync(process.execPath, [viteBin, 'build'], {
 fs.copyFileSync(sourceJsonPath, path.join(distTauriDir, 'tower-project.json'));
 
 const parsed = JSON.parse(fs.readFileSync(sourceJsonPath, 'utf-8'));
-const title = String(parsed?.meta?.title || `魔塔 (${projectId})`).replace(/[<>&]/g, '');
+const title = String(parsed?.meta?.playTitle || parsed?.meta?.title || `魔塔 (${projectId})`).replace(/[<>&]/g, '');
 const htmlPath = path.join(distTauriDir, 'index.html');
 if (fs.existsSync(htmlPath)) {
   const html = fs.readFileSync(htmlPath, 'utf-8');
   fs.writeFileSync(
     htmlPath,
-    html.replace(/<title>.*?<\/title>/, `<title>${title} | 魔塔 Tower of the Sorcerer</title>`),
+    html.replace(/<title>.*?<\/title>/, `<title>${title}</title>`),
     'utf-8',
   );
 }

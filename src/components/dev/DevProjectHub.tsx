@@ -8,12 +8,16 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
+  DEFAULT_PLAY_WINDOW_TITLE,
   getNextProjectId,
   getProjectFilePath,
   getProjectPublicPlayUrl,
+  isSystemTemplateId,
   normalizeProjectId,
 } from '../../data/projectFactory';
 import {
@@ -33,10 +37,12 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
   const createNewProject = useTowerStore((s) => s.createNewProject);
   const openProjectEntry = useTowerStore((s) => s.openProjectEntry);
   const openImportedProjectFile = useTowerStore((s) => s.openImportedProjectFile);
+  const deleteProjectEntry = useTowerStore((s) => s.deleteProjectEntry);
 
   const [loadingRegistry, setLoadingRegistry] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const existingIds = projectRegistry.map((p) => p.id);
   const suggestedFixedId = getNextProjectId('fixed', existingIds);
@@ -44,11 +50,13 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
   const [fixedIdInput, setFixedIdInput] = useState('');
   const [fixedTitle, setFixedTitle] = useState('');
+  const [fixedPlayTitle, setFixedPlayTitle] = useState('');
   const [fixedTotalFloors, setFixedTotalFloors] = useState(FIXED_DEFAULT_TOTAL_FLOORS);
   const [fixedDungeonFloors, setFixedDungeonFloors] = useState(0);
 
   const [roguelikeIdInput, setRoguelikeIdInput] = useState('');
   const [roguelikeTitle, setRoguelikeTitle] = useState('');
+  const [roguelikePlayTitle, setRoguelikePlayTitle] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -57,10 +65,12 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
     void refreshProjectRegistry().finally(() => setLoadingRegistry(false));
   }, [refreshProjectRegistry]);
 
-  const effectiveFixedId = normalizeProjectId('fixed', fixedIdInput || suggestedFixedId);
+  // 新建專案一律保留 00 給系統樣板（play00 / roguelike00），使用者專案從 01 起算
+  const effectiveFixedId = normalizeProjectId('fixed', fixedIdInput || suggestedFixedId, false);
   const effectiveRoguelikeId = normalizeProjectId(
     'roguelike',
     roguelikeIdInput || suggestedRoguelikeId,
+    false,
   );
 
   const fixedProjects = projectRegistry.filter((p) => p.mode === 'fixed');
@@ -68,11 +78,16 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
   const handleCreateFixed = async () => {
     setErrorMsg(null);
+    if (isSystemTemplateId(fixedIdInput)) {
+      setErrorMsg('play00 為系統樣板保留編號，請使用 play01 起的新編號。');
+      return;
+    }
     setBusyMessage(`正在建立固定樓層版本 ${effectiveFixedId}（${fixedTotalFloors} 層）…`);
     try {
       await createNewProject('fixed', {
         projectId: effectiveFixedId,
         title: fixedTitle.trim() || `魔塔 | 固定樓層版 (${effectiveFixedId})`,
+        playTitle: fixedPlayTitle.trim() || DEFAULT_PLAY_WINDOW_TITLE,
         totalFloors: Math.max(1, Math.min(FIXED_MAX_TOTAL_FLOORS, fixedTotalFloors)),
         dungeonFloors: Math.max(0, Math.min(9, fixedDungeonFloors)),
       });
@@ -85,11 +100,16 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
   const handleCreateRoguelike = async () => {
     setErrorMsg(null);
+    if (isSystemTemplateId(roguelikeIdInput)) {
+      setErrorMsg('roguelike00 為系統樣板保留編號，請使用 roguelike01 起的新編號。');
+      return;
+    }
     setBusyMessage(`正在建立隨機生成版本 ${effectiveRoguelikeId}…`);
     try {
       await createNewProject('roguelike', {
         projectId: effectiveRoguelikeId,
         title: roguelikeTitle.trim() || `魔塔 | 隨機生成版 (${effectiveRoguelikeId})`,
+        playTitle: roguelikePlayTitle.trim() || DEFAULT_PLAY_WINDOW_TITLE,
       });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '建立隨機生成專案失敗。');
@@ -108,6 +128,15 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
       }
     } finally {
       setBusyMessage(null);
+    }
+  };
+
+  const handleDeleteEntry = async (entry: ProjectEntryMeta) => {
+    setErrorMsg(null);
+    const res = await deleteProjectEntry(entry);
+    setConfirmDeleteId(null);
+    if (!res.ok) {
+      setErrorMsg(res.message);
     }
   };
 
@@ -149,7 +178,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                 </span>
               </div>
               <p className="text-[11px] text-[#8d96a8]">
-                請選擇新建「固定樓層版本」或「隨機生成版本」，或從 <code className="text-[#d8a94b]">projedit/</code> 開啟現有魔塔檔案
+                請選擇新建「固定樓層版本」或「隨機生成版本」，或從 <code className="text-[#d8a94b]">projedit/</code> 開啟現有魔塔檔案（<code className="text-[#f5c77e]">00</code> 為系統樣板，不可刪除／儲存／上傳）
               </p>
             </div>
           </div>
@@ -209,7 +238,10 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
           </div>
         )}
         {errorMsg && (
-          <div className="rounded-lg border border-[#e05353]/60 bg-[#32171b] px-4 py-2.5 text-xs font-semibold text-[#fca5a5]">
+          <div
+            id="hub-error-banner"
+            className="rounded-lg border border-[#e05353]/60 bg-[#32171b] px-4 py-2.5 text-xs font-semibold text-[#fca5a5]"
+          >
             {errorMsg}
           </div>
         )}
@@ -219,7 +251,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#f2ca74]">
               <Plus className="h-4 w-4" />
-              建立全新魔塔編輯專案（建立後版本模式鎖定，編輯頁內不可更換）
+              建立全新魔塔編輯專案（建立後版本模式與文件編號皆鎖定，僅能修改專案名稱與遊玩窗口標題）
             </h2>
           </div>
 
@@ -253,7 +285,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#98a1b2]">文件編號（play01 起）</span>
+                    <span className="text-[11px] text-[#98a1b2]">文件編號（play01 起，建立後鎖定）</span>
                     <input
                       id="input-create-fixed-id"
                       type="text"
@@ -264,13 +296,24 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#98a1b2]">專案名稱（選填）</span>
+                    <span className="text-[11px] text-[#98a1b2]">專案名稱（建立後可改）</span>
                     <input
                       id="input-create-fixed-title"
                       type="text"
                       value={fixedTitle}
                       onChange={(e) => setFixedTitle(e.target.value)}
                       placeholder={`魔塔 | 固定樓層版 (${effectiveFixedId})`}
+                      className="rpg-inset rounded px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#44b878]"
+                    />
+                  </label>
+                  <label className="col-span-2 flex flex-col gap-1">
+                    <span className="text-[11px] text-[#98a1b2]">遊玩窗口標題名字（建立後可改）</span>
+                    <input
+                      id="input-create-fixed-play-title"
+                      type="text"
+                      value={fixedPlayTitle}
+                      onChange={(e) => setFixedPlayTitle(e.target.value)}
+                      placeholder={DEFAULT_PLAY_WINDOW_TITLE}
                       className="rpg-inset rounded px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#44b878]"
                     />
                   </label>
@@ -355,7 +398,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
                 <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#98a1b2]">文件編號（roguelike01 起）</span>
+                    <span className="text-[11px] text-[#98a1b2]">文件編號（roguelike01 起，建立後鎖定）</span>
                     <input
                       id="input-create-roguelike-id"
                       type="text"
@@ -366,13 +409,24 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-[#98a1b2]">專案名稱（選填）</span>
+                    <span className="text-[11px] text-[#98a1b2]">專案名稱（建立後可改）</span>
                     <input
                       id="input-create-roguelike-title"
                       type="text"
                       value={roguelikeTitle}
                       onChange={(e) => setRoguelikeTitle(e.target.value)}
                       placeholder={`魔塔 | 隨機生成版 (${effectiveRoguelikeId})`}
+                      className="rpg-inset rounded px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 flex flex-col gap-1">
+                    <span className="text-[11px] text-[#98a1b2]">遊玩窗口標題名字（建立後可改）</span>
+                    <input
+                      id="input-create-roguelike-play-title"
+                      type="text"
+                      value={roguelikePlayTitle}
+                      onChange={(e) => setRoguelikePlayTitle(e.target.value)}
+                      placeholder={DEFAULT_PLAY_WINDOW_TITLE}
                       className="rpg-inset rounded px-2.5 py-1.5 text-xs text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
                     />
                   </label>
@@ -413,7 +467,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {/* projedit/play/ */}
+            {/* Fixed projects */}
             <div className="rpg-panel flex flex-col gap-2.5 rounded-xl p-4">
               <div className="flex items-center justify-between border-b border-[#293142] pb-2">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-[#7fe3ab]">
@@ -436,6 +490,10 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                       key={entry.id}
                       entry={entry}
                       disabled={Boolean(busyMessage)}
+                      confirmingDelete={confirmDeleteId === entry.id}
+                      onRequestDelete={() => setConfirmDeleteId(entry.id)}
+                      onCancelDelete={() => setConfirmDeleteId(null)}
+                      onConfirmDelete={() => void handleDeleteEntry(entry)}
                       onOpen={() => void handleOpenEntry(entry)}
                     />
                   ))}
@@ -443,12 +501,12 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
               )}
             </div>
 
-            {/* projedit/roguelike/ */}
+            {/* Roguelike projects */}
             <div className="rpg-panel flex flex-col gap-2.5 rounded-xl p-4">
               <div className="flex items-center justify-between border-b border-[#293142] pb-2">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-[#f2ca74]">
                   <Dices className="h-4 w-4" />
-                  隨機生成版本（projedit/roguelike/）
+                  隨機生成版本（系統樣板於 projedit/play/ · 新建於 projedit/roguelike/）
                 </span>
                 <span className="font-mono-num text-[11px] text-[#8d96a8]">
                   {roguelikeProjects.length} 份檔案
@@ -466,6 +524,10 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                       key={entry.id}
                       entry={entry}
                       disabled={Boolean(busyMessage)}
+                      confirmingDelete={confirmDeleteId === entry.id}
+                      onRequestDelete={() => setConfirmDeleteId(entry.id)}
+                      onCancelDelete={() => setConfirmDeleteId(null)}
+                      onConfirmDelete={() => void handleDeleteEntry(entry)}
                       onOpen={() => void handleOpenEntry(entry)}
                     />
                   ))}
@@ -482,33 +544,56 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 function ProjectRowCard({
   entry,
   disabled,
+  confirmingDelete,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
   onOpen,
 }: {
   entry: ProjectEntryMeta;
   disabled: boolean;
+  confirmingDelete: boolean;
+  onRequestDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
   onOpen: () => void;
 }) {
   const playUrl = getProjectPublicPlayUrl(entry.mode, entry.id);
+  const isTemplate = Boolean(entry.isSystemTemplate) || isSystemTemplateId(entry.id);
+
   return (
     <div
       id={`hub-project-card-${entry.id}`}
-      className="rpg-inset flex flex-wrap items-center justify-between gap-2.5 rounded-lg p-3"
+      className={`rpg-inset flex flex-wrap items-center justify-between gap-2.5 rounded-lg border p-3 ${
+        isTemplate ? 'border-[#d8a94b]/50 bg-[#1a1812]/80' : 'border-transparent'
+      }`}
     >
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono-num rounded border border-[#3a4357] bg-[#1a2130] px-1.5 py-0.5 text-xs font-bold text-[#ebe4d3]">
             {entry.id}
           </span>
           <span className="truncate text-xs font-bold text-[#ebe4d3]">{entry.title}</span>
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-              entry.source === 'repo'
-                ? 'bg-[#1a293a] text-[#7cc4ff]'
-                : 'bg-[#2a2215] text-[#f5c77e]'
-            }`}
-          >
-            {entry.source === 'repo' ? 'projedit 檔案' : '本機暫存'}
-          </span>
+          {isTemplate ? (
+            <span
+              id={`badge-system-template-${entry.id}`}
+              className="inline-flex items-center gap-1 rounded border border-[#e29b38]/60 bg-[#2e2112] px-1.5 py-0.5 text-[10px] font-bold text-[#f5c77e]"
+              title="系統樣板不可刪除、不可儲存或上傳，僅能透過 Antigravity 提出指令修改（外部圖片素材共通可更改）"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              系統樣板 · 不可刪除/儲存
+            </span>
+          ) : (
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                entry.source === 'repo'
+                  ? 'bg-[#1a293a] text-[#7cc4ff]'
+                  : 'bg-[#2a2215] text-[#f5c77e]'
+              }`}
+            >
+              {entry.source === 'repo' ? 'projedit 檔案' : '本機暫存'}
+            </span>
+          )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-[#8d96a8]">
           <span>{entry.floorCount} 層</span>
@@ -527,16 +612,51 @@ function ProjectRowCard({
         </div>
       </div>
 
-      <button
-        id={`btn-open-project-${entry.id}`}
-        type="button"
-        disabled={disabled}
-        onClick={onOpen}
-        className="rpg-btn-gold flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold disabled:opacity-50"
-      >
-        <FolderOpen className="h-3.5 w-3.5" />
-        進入編輯
-      </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {!isTemplate &&
+          (confirmingDelete ? (
+            <div className="flex items-center gap-1">
+              <button
+                id={`btn-confirm-delete-project-${entry.id}`}
+                type="button"
+                disabled={disabled}
+                onClick={onConfirmDelete}
+                className="rounded border border-[#e05353] bg-[#5c1c22] px-2 py-1 text-[11px] font-bold text-[#fecaca]"
+              >
+                確認刪除
+              </button>
+              <button
+                type="button"
+                onClick={onCancelDelete}
+                className="rpg-btn rounded px-2 py-1 text-[11px]"
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <button
+              id={`btn-delete-project-${entry.id}`}
+              type="button"
+              disabled={disabled}
+              onClick={onRequestDelete}
+              title="刪除此專案（僅刪除本機/Localhost 檔案）"
+              className="rpg-btn rounded-md p-1.5 text-[#f58484] hover:border-[#e05353] disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          ))}
+
+        <button
+          id={`btn-open-project-${entry.id}`}
+          type="button"
+          disabled={disabled}
+          onClick={onOpen}
+          className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          {isTemplate ? '檢視 / 試編輯' : '進入編輯'}
+        </button>
+      </div>
     </div>
   );
 }

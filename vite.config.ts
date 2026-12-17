@@ -234,6 +234,12 @@ function ensureProjeditDirs(projectRoot: string): {
   return { rootDir, playDir, roguelikeDir }
 }
 
+const SYSTEM_TEMPLATE_IDS = new Set(['play00', 'roguelike00'])
+
+function isSystemTemplateIdVite(id: string): boolean {
+  return SYSTEM_TEMPLATE_IDS.has(id.trim().toLowerCase())
+}
+
 function scanAndWriteProjeditIndex(projectRoot: string) {
   const { rootDir, playDir, roguelikeDir } = ensureProjeditDirs(projectRoot)
   const entries: Array<{
@@ -242,12 +248,14 @@ function scanAndWriteProjeditIndex(projectRoot: string) {
     slug: string
     filePath: string
     title: string
+    playTitle?: string
+    isSystemTemplate?: boolean
     floorCount: number
     updatedAt: string
     source: 'repo'
   }> = []
 
-  const scanDir = (dir: string, mode: 'fixed' | 'roguelike', folder: 'play' | 'roguelike') => {
+  const scanDir = (dir: string, defaultMode: 'fixed' | 'roguelike', folder: 'play' | 'roguelike') => {
     if (!fs.existsSync(dir)) return
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith('.json')) continue
@@ -255,18 +263,42 @@ function scanAndWriteProjeditIndex(projectRoot: string) {
       if (!fs.statSync(fullPath).isFile()) continue
       try {
         const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8')) as {
-          meta?: { projectId?: string; title?: string; updatedAt?: string }
+          meta?: {
+            projectId?: string
+            projectMode?: 'fixed' | 'roguelike'
+            title?: string
+            playTitle?: string
+            isSystemTemplate?: boolean
+            updatedAt?: string
+          }
+          config?: { randomMode?: boolean }
           floors?: unknown[]
         }
-        const id = path.basename(file, '.json')
+        const id = path.basename(file, '.json').toLowerCase()
+        // 系統樣板 roguelike00.json 置於 projedit/play/ 下，依 meta.projectMode 或檔名前綴判斷真實模式
+        const mode: 'fixed' | 'roguelike' =
+          parsed.meta?.projectMode === 'fixed' || parsed.meta?.projectMode === 'roguelike'
+            ? parsed.meta.projectMode
+            : id.startsWith('roguelike')
+              ? 'roguelike'
+              : id.startsWith('play')
+                ? 'fixed'
+                : typeof parsed.config?.randomMode === 'boolean'
+                  ? parsed.config.randomMode
+                    ? 'roguelike'
+                    : 'fixed'
+                  : defaultMode
+        const isTemplate = Boolean(parsed.meta?.isSystemTemplate) || isSystemTemplateIdVite(id)
         entries.push({
           id,
           mode,
           slug: projectIdToSlugVite(id),
-          filePath: `projedit/${folder}/${id}.json`,
+          filePath: `projedit/${folder}/${file}`,
           title:
             parsed.meta?.title ||
             (mode === 'fixed' ? `固定樓層魔塔 (${id})` : `隨機生成魔塔 (${id})`),
+          ...(parsed.meta?.playTitle?.trim() ? { playTitle: parsed.meta.playTitle.trim() } : {}),
+          ...(isTemplate ? { isSystemTemplate: true } : {}),
           floorCount: Array.isArray(parsed.floors) ? parsed.floors.length : 0,
           updatedAt: parsed.meta?.updatedAt || fs.statSync(fullPath).mtime.toISOString(),
           source: 'repo',
@@ -280,6 +312,9 @@ function scanAndWriteProjeditIndex(projectRoot: string) {
   scanDir(playDir, 'fixed', 'play')
   scanDir(roguelikeDir, 'roguelike', 'roguelike')
   entries.sort((a, b) => {
+    const aTpl = a.isSystemTemplate ? 0 : 1
+    const bTpl = b.isSystemTemplate ? 0 : 1
+    if (aTpl !== bTpl) return aTpl - bTpl
     if (a.mode !== b.mode) return a.mode === 'fixed' ? -1 : 1
     return a.id.localeCompare(b.id, undefined, { numeric: true })
   })
@@ -297,7 +332,8 @@ function scanAndWriteProjeditIndex(projectRoot: string) {
  * - 自動確保 projedit/play 與 projedit/roguelike 資料夾存在
  * - GET /projedit/*：提供專案 JSON 與 index.json
  * - GET /api/projedit/list：掃描本地 projedit/ 清單並同步 index.json
- * - POST /api/projedit/save：寫入 projedit/<play|roguelike>/<id>.json 並同步 index.json
+ * - POST /api/projedit/save：寫入 projedit/<play|roguelike>/<id>.json（禁止覆寫系統樣板）
+ * - POST /api/projedit/delete：刪除使用者專案檔（禁止刪除系統樣板）
  * - 開發者版建置時自動複製 projedit/ 至 dist/dev/projedit/
  */
 function projeditPlugin(edition: 'standard' | 'developer'): Plugin {
@@ -330,6 +366,16 @@ function projeditPlugin(edition: 'standard' | 'developer'): Plugin {
             res.end(JSON.stringify({ ok: false, error: '無效的專案 ID' }))
             return
           }
+          if (isSystemTemplateIdVite(safeId)) {
+            res.statusCode = 403
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: '系統樣板（play00 / roguelike00）不允許儲存或覆寫，僅能透過 Antigravity 提出指令修改。',
+              }),
+            )
+            return
+          }
           const { rootDir } = ensureProjeditDirs(projectRoot)
           const targetPath = path.resolve(rootDir, folder, `${safeId}.json`)
           if (!targetPath.startsWith(rootDir + path.sep)) {
@@ -348,6 +394,56 @@ function projeditPlugin(edition: 'standard' | 'developer'): Plugin {
             JSON.stringify({
               ok: false,
               error: err instanceof Error ? err.message : '儲存 projedit 檔案失敗',
+            }),
+          )
+        }
+        return
+      }
+
+      if (req.method === 'POST' && reqUrl === '/api/projedit/delete') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        try {
+          const body = await readJsonBodyWithLimit(req, 1024 * 64)
+          const rawId = typeof body.id === 'string' ? body.id.trim().toLowerCase() : ''
+          const safeId = rawId.replace(/[^a-z0-9_-]+/g, '')
+          if (!safeId) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: '無效的專案 ID' }))
+            return
+          }
+          if (isSystemTemplateIdVite(safeId)) {
+            res.statusCode = 403
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: '系統樣板（play00 / roguelike00）不可刪除。',
+              }),
+            )
+            return
+          }
+          const { rootDir, playDir, roguelikeDir } = ensureProjeditDirs(projectRoot)
+          const candidates = [
+            path.resolve(playDir, `${safeId}.json`),
+            path.resolve(roguelikeDir, `${safeId}.json`),
+          ]
+          for (const candidate of candidates) {
+            if (
+              candidate.startsWith(rootDir + path.sep) &&
+              fs.existsSync(candidate) &&
+              fs.statSync(candidate).isFile()
+            ) {
+              fs.unlinkSync(candidate)
+            }
+          }
+          scanAndWriteProjeditIndex(projectRoot)
+          res.statusCode = 200
+          res.end(JSON.stringify({ ok: true }))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : '刪除 projedit 檔案失敗',
             }),
           )
         }

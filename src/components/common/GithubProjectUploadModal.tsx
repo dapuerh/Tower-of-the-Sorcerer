@@ -13,6 +13,7 @@ import {
 import {
   getProjectFilePath,
   getProjectPublicPlayUrl,
+  isSystemTemplateProject,
   normalizeProjectId,
 } from '../../data/projectFactory';
 import { getProjectMode } from '../../engine/floorLabel';
@@ -38,10 +39,11 @@ export function GithubProjectUploadModal({
 }: GithubProjectUploadModalProps) {
   const project = useTowerStore((s) => s.project);
   const projectRegistry = useTowerStore((s) => s.projectRegistry);
-  const applyAndSaveProject = useTowerStore((s) => s.applyAndSaveProject);
+  const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
 
   const mode = getProjectMode(project);
-  const projectId = normalizeProjectId(mode, project.meta.projectId);
+  const projectId = normalizeProjectId(mode, project.meta.projectId, true);
+  const isSystemTemplate = isSystemTemplateProject(project);
   const targetGithubPath = getProjectFilePath(mode, projectId);
 
   const [githubCfg, setGithubCfg] = useState<GithubSyncConfig>(() => loadGithubSyncConfig());
@@ -88,15 +90,11 @@ export function GithubProjectUploadModal({
   };
 
   const handleConfirmUpload = async () => {
-    // 1. 先套用並儲存最新專案資料至本機與執行期狀態
-    const latestProject = applyAndSaveProject();
-
-    if (!githubCfg.token.trim()) {
+    if (isSystemTemplate) {
       setStatusLog({
         tone: 'warning',
         lines: [
-          '已先將目前修改套用並儲存至本機！',
-          '若要同時上傳至 GitHub，請先在下方輸入具備 Contents 寫入權限的 GitHub PAT 金鑰。',
+          '系統樣板（play00 / roguelike00）不允許儲存或上傳至 GitHub，僅能透過 Antigravity 提出指令修改。',
         ],
       });
       return;
@@ -105,9 +103,39 @@ export function GithubProjectUploadModal({
     setIsUploading(true);
     setStatusLog({
       tone: 'info',
-      lines: [
-        `已套用並儲存至本機，準備將 ${targetGithubPath} 上傳至 GitHub…`,
-      ],
+      lines: ['步驟 1/2：正在保存至 Localhost 與瀏覽器本機…'],
+    });
+
+    // 1. 先保存至 Localhost（projedit/ 磁碟 + IndexedDB）
+    const localRes = await saveActiveProjectToLocalhost();
+    if (!localRes.ok || !localRes.project) {
+      setIsUploading(false);
+      setStatusLog({
+        tone: 'warning',
+        lines: [localRes.message],
+      });
+      return;
+    }
+    const latestProject = localRes.project;
+    const localLine = localRes.diskSaved
+      ? `✓ 已保存至 Localhost（${localRes.filePath}）`
+      : 'ℹ 目前為線上環境無 Localhost 伺服器，已先暫存於瀏覽器本機（IndexedDB）';
+
+    if (!githubCfg.token.trim()) {
+      setIsUploading(false);
+      setStatusLog({
+        tone: 'warning',
+        lines: [
+          localLine,
+          '若要同時上傳至 GitHub，請先在下方輸入具備 Contents 寫入權限的 GitHub PAT 金鑰。',
+        ],
+      });
+      return;
+    }
+
+    setStatusLog({
+      tone: 'info',
+      lines: [localLine, `步驟 2/2：準備將 ${targetGithubPath} 上傳至 GitHub…`],
     });
 
     const result = await syncProjectFileToGithub(
@@ -119,7 +147,7 @@ export function GithubProjectUploadModal({
       (progressMsg) => {
         setStatusLog({
           tone: 'info',
-          lines: [progressMsg],
+          lines: [localLine, progressMsg],
         });
       },
     );
@@ -130,6 +158,7 @@ export function GithubProjectUploadModal({
       setStatusLog({
         tone: 'success',
         lines: [
+          localLine,
           result.message,
           `目標檔案：${targetGithubPath}（共 ${latestProject.floors.length} 層 / ${Object.keys(latestProject.monsters).length} 種怪物 / ${Object.keys(latestProject.items).length} 種道具）`,
         ],
@@ -140,7 +169,7 @@ export function GithubProjectUploadModal({
     } else {
       setStatusLog({
         tone: 'warning',
-        lines: ['本機已套用儲存，但上傳至 GitHub 失敗：', result.message],
+        lines: [localLine, '但上傳至 GitHub 失敗：', result.message],
       });
     }
   };
@@ -163,10 +192,10 @@ export function GithubProjectUploadModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#f2ca74]">
-                上傳專案至 GitHub（{projectId} · {sourceLabel}）
+                保存並上傳至 GitHub（{projectId} · {sourceLabel}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                推送至 <code className="text-[#f2ca74]">{targetGithubPath}</code>，若資料夾不存在將自動建立並部署公開遊玩頁
+                先<strong>保存至 Localhost</strong>，再推送至 <code className="text-[#f2ca74]">{targetGithubPath}</code> 並自動部署公開遊玩頁
               </p>
             </div>
           </div>
@@ -386,6 +415,12 @@ export function GithubProjectUploadModal({
           </div>
         )}
 
+        {isSystemTemplate && (
+          <div className="rounded-md border border-[#f59e0b]/60 bg-[#36230d] px-3 py-2 text-xs font-semibold text-[#fcd34d]">
+            此專案為受保護的系統樣板（{projectId}），不允許儲存或上傳至 GitHub，僅能透過 Antigravity 提出指令修改。
+          </div>
+        )}
+
         {/* Footer Actions */}
         <div className="flex items-center justify-end gap-2 border-t border-[#2c3446] pt-3">
           <button
@@ -400,12 +435,12 @@ export function GithubProjectUploadModal({
           <button
             id="btn-execute-github-project-upload"
             type="button"
-            disabled={isUploading}
+            disabled={isUploading || isSystemTemplate}
             onClick={() => void handleConfirmUpload()}
-            className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold disabled:opacity-50"
+            className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            {isUploading ? '上傳至 GitHub 中…' : '確認上傳並保存至 GitHub'}
+            {isUploading ? '保存並上傳中…' : '確認保存並上傳至 GitHub'}
           </button>
         </div>
       </div>

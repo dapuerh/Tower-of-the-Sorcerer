@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
+import { isSystemTemplateProject } from '../../data/projectFactory';
 import { useTowerStore } from '../../store/useTowerStore';
 
 interface FloorBarProps {
@@ -266,7 +267,7 @@ export function FloorBar({
             className="rpg-btn flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
           >
             <Settings2 className="h-3.5 w-3.5 text-[#8fc2f7]" />
-            初始 / 商店設定
+            標題 / 初始 / 商店設定
           </button>
 
           <button
@@ -282,11 +283,17 @@ export function FloorBar({
           <button
             id="editor-btn-save-upload-github"
             type="button"
+            disabled={isSystemTemplateProject(project)}
             onClick={onOpenGithubUpload}
-            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#4c9ef0]/60 px-3 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff]"
+            title={
+              isSystemTemplateProject(project)
+                ? '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改'
+                : '先保存至 Localhost，再上傳至 GitHub'
+            }
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#4c9ef0]/60 px-3 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            上傳至 GitHub
+            保存並上傳至 GitHub
           </button>
         </div>
       </div>

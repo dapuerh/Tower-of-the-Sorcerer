@@ -261,15 +261,19 @@ export interface FloorDef {
 export type TowerProjectMode = 'fixed' | 'roguelike';
 
 export interface ProjectEntryMeta {
-  /** 專案文件識別碼，例如 play01、roguelike01 */
+  /** 專案文件識別碼，例如 play00、play01、roguelike00、roguelike01 */
   id: string;
   /** 專案版本類型（建立後鎖定不可於編輯頁切換） */
   mode: TowerProjectMode;
-  /** GitHub Pages 公開路徑代碼，例如 play-01、roguelike-01 */
+  /** GitHub Pages 公開路徑代碼，例如 play-00、play-01、roguelike-00 */
   slug: string;
-  /** 相對於儲存庫根目錄的文件路徑，例如 projedit/play/play01.json */
+  /** 相對於儲存庫根目錄的文件路徑，例如 projedit/play/play00.json */
   filePath: string;
   title: string;
+  /** 遊玩窗口顯示標題（可於後台自訂） */
+  playTitle?: string;
+  /** 是否為受保護的系統樣板（不可刪除、不可儲存或上傳，僅能透過 Antigravity 修改） */
+  isSystemTemplate?: boolean;
   floorCount: number;
   updatedAt: string;
   /** 來源標記（repo = 倉庫內建/已發布, local = 瀏覽器本機暫存） */
@@ -279,11 +283,16 @@ export interface ProjectEntryMeta {
 export interface TowerProjectData {
   schemaVersion: number;
   meta: {
-    /** 專案文件 ID（play01、roguelike01 等） */
+    /** 專案文件 ID（play00、play01、roguelike00 等；建立後鎖定不可更改） */
     projectId?: string;
     /** 專案模式（fixed = 固定樓層版本, roguelike = 隨機生成版本；建立後鎖定不可更改） */
     projectMode?: TowerProjectMode;
+    /** 專案名稱（建立後可於後台修改） */
     title: string;
+    /** 遊玩窗口標題名字（建立後可於後台修改） */
+    playTitle?: string;
+    /** 是否為受保護的系統樣板 */
+    isSystemTemplate?: boolean;
     description: string;
     updatedAt: string;
   };

@@ -1,11 +1,13 @@
 {
   "schemaVersion": 6,
   "meta": {
-    "projectId": "play01",
+    "projectId": "play00",
     "projectMode": "fixed",
-    "title": "魔塔 | 固定樓層版 (play01)",
+    "title": "魔塔 | 固定樓層版 (系統樣板)",
     "description": "固定樓層版本（共 100 層，最高支援 1010 層：常規 0–999 層、地牢 -1~-9 層、最頂層、最底層）。",
-    "updatedAt": "2026-12-13T14:25:53.918Z"
+    "updatedAt": "2026-12-17T04:09:44.858Z",
+    "playTitle": "魔塔 | Tower of the Sorcerer",
+    "isSystemTemplate": true
   },
   "config": {
     "gridWidth": 15,

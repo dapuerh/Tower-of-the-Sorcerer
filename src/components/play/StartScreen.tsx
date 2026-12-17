@@ -124,8 +124,11 @@ export function StartScreen() {
           <div className="text-[11px] font-semibold tracking-[0.22em] text-[#b89756] uppercase">
             Tower of the Sorcerer
           </div>
-          <h2 className="mt-1.5 text-4xl font-black tracking-[0.14em] text-[#f2ca74] drop-shadow-[0_2px_10px_rgba(242,202,116,0.28)]">
-            魔塔
+          <h2
+            id="start-screen-title"
+            className="mt-1.5 text-3xl font-black tracking-[0.1em] text-[#f2ca74] drop-shadow-[0_2px_10px_rgba(242,202,116,0.28)] sm:text-4xl"
+          >
+            {project.meta.playTitle?.trim() || '魔塔'}
           </h2>
         </div>
 

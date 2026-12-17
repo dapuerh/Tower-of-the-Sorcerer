@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import {
   CloudUpload,
   Database,
+  Download,
   FileJson,
   FolderKanban,
   Gamepad2,
+  HardDrive,
   HardDriveDownload,
   Image as ImageIcon,
   ListFilter,
   Lock,
   Map as MapIcon,
-  Save,
+  ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { DeveloperCheatView } from './components/cheat/DeveloperCheatView';
@@ -32,7 +34,11 @@ import { PlayView } from './components/play/PlayView';
 import { SaveLoadModal } from './components/play/SaveLoadModal';
 import { ShopModal } from './components/play/ShopModal';
 import { TeleporterModal } from './components/play/TeleporterModal';
-import { normalizeProjectId } from './data/projectFactory';
+import {
+  DEFAULT_PLAY_WINDOW_TITLE,
+  isSystemTemplateProject,
+  normalizeProjectId,
+} from './data/projectFactory';
 import { getProjectMode } from './engine/floorLabel';
 import { AssetManager } from './graphics/assetManager';
 import { useTowerStore } from './store/useTowerStore';
@@ -44,6 +50,7 @@ export function App() {
   const setMode = useTowerStore((s) => s.setMode);
   const hasEnteredDevProject = useTowerStore((s) => s.hasEnteredDevProject);
   const returnToProjectHub = useTowerStore((s) => s.returnToProjectHub);
+  const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
   const saveActiveProjectToLocal = useTowerStore((s) => s.saveActiveProjectToLocal);
   const refreshProjectRegistry = useTowerStore((s) => s.refreshProjectRegistry);
   const isPortableExeModalOpen = useTowerStore((s) => s.isPortableExeModalOpen);
@@ -59,7 +66,14 @@ export function App() {
   const [devUnlocked, setDevUnlocked] = useState<boolean>(isDevSessionUnlocked);
   const [assetStats, setAssetStats] = useState(() => AssetManager.getStats());
   const [headerGithubOpen, setHeaderGithubOpen] = useState(false);
-  const [localSaveNotice, setLocalSaveNotice] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<{ text: string; tone: 'success' | 'warning' } | null>(
+    null,
+  );
+
+  const showToast = (text: string, tone: 'success' | 'warning' = 'success') => {
+    setSaveToast({ text, tone });
+    window.setTimeout(() => setSaveToast(null), 4200);
+  };
 
   useEffect(() => {
     if (!devUnlocked) return;
@@ -116,6 +130,15 @@ export function App() {
     };
   }, [devUnlocked, hasEnteredDevProject, mode]);
 
+  useEffect(() => {
+    if (!hasEnteredDevProject) {
+      document.title = '魔塔 | 開發者專案中心';
+      return;
+    }
+    const playTitle = project.meta.playTitle?.trim() || DEFAULT_PLAY_WINDOW_TITLE;
+    document.title = mode === 'play' ? playTitle : `${project.meta.title || playTitle} — 開發者版`;
+  }, [hasEnteredDevProject, mode, project.meta.playTitle, project.meta.title]);
+
   if (!devUnlocked) {
     return <DevPasswordGate onUnlock={() => setDevUnlocked(true)} />;
   }
@@ -130,16 +153,30 @@ export function App() {
   }
 
   const projectMode = getProjectMode(project);
-  const projectId = normalizeProjectId(projectMode, project.meta.projectId);
+  const projectId = normalizeProjectId(projectMode, project.meta.projectId, true);
+  const isSystemTemplate = isSystemTemplateProject(project);
+  const templateLockTooltip =
+    '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改';
+
+  const handleSaveLocalhost = async () => {
+    if (isSystemTemplate) {
+      showToast(templateLockTooltip, 'warning');
+      return;
+    }
+    const res = await saveActiveProjectToLocalhost();
+    showToast(res.message, res.diskSaved ? 'success' : 'warning');
+  };
 
   const handleSaveLocal = async () => {
+    if (isSystemTemplate) {
+      showToast(templateLockTooltip, 'warning');
+      return;
+    }
     const res = await saveActiveProjectToLocal();
-    setLocalSaveNotice(
-      res.diskSaved
-        ? `已保存 ${res.fileName} 至本機下載與 projedit 資料夾`
-        : `已匯出下載 ${res.fileName} 並保存於瀏覽器本機`,
+    showToast(
+      res.message ?? `已匯出下載 ${res.fileName}`,
+      res.ok ? 'success' : 'warning',
     );
-    window.setTimeout(() => setLocalSaveNotice(null), 4000);
   };
 
   const tabs: { id: AppMode; label: string; icon: React.ReactNode }[] = [
@@ -148,6 +185,8 @@ export function App() {
     { id: 'manager', label: '怪物與道具後台', icon: <Database className="h-4 w-4" /> },
     { id: 'cheat', label: '開發者作弊', icon: <Wrench className="h-4 w-4" /> },
   ];
+
+  const headerTitle = project.meta.playTitle?.trim() || DEFAULT_PLAY_WINDOW_TITLE;
 
   return (
     <div
@@ -165,7 +204,7 @@ export function App() {
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <h1 className="text-sm font-bold tracking-wide text-[#f2ca74] sm:text-base">
-                  魔塔 | Tower of the Sorcerer
+                  {headerTitle}
                 </h1>
                 <span
                   id="edition-badge-dev"
@@ -183,11 +222,21 @@ export function App() {
                 >
                   {projectId} · {projectMode === 'fixed' ? '固定樓層版本' : '隨機生成版本'}
                 </span>
+                {isSystemTemplate && (
+                  <span
+                    id="active-system-template-badge"
+                    className="inline-flex items-center gap-1 rounded border border-[#f59e0b]/70 bg-[#36230d] px-1.5 py-0.5 text-[10px] font-bold text-[#fcd34d]"
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    系統樣板（不可儲存/上傳）
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-[#8d96a8]">
+                {project.meta.title} ·{' '}
                 {projectMode === 'fixed'
-                  ? `固定樓層模式 · 共 ${project.floors.length} 層（上限 1010 層）`
-                  : '0 - 50 層 Roguelike（隨機生成模式）'}
+                  ? `共 ${project.floors.length} 層（上限 1010 層）`
+                  : '0 - 50 層 Roguelike'}
               </p>
             </div>
           </div>
@@ -227,24 +276,51 @@ export function App() {
             </button>
 
             <button
+              id="btn-save-project-localhost"
+              type="button"
+              disabled={isSystemTemplate}
+              onClick={() => void handleSaveLocalhost()}
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#22d3ee]/60 px-2.5 py-1.5 text-xs font-semibold text-[#67e8f9] hover:border-[#67e8f9] disabled:cursor-not-allowed disabled:opacity-40"
+              title={
+                isSystemTemplate
+                  ? templateLockTooltip
+                  : '保存目前修改至 Localhost 伺服器（projedit/ 資料夾）與瀏覽器本機'
+              }
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>保存至Localhost</span>
+            </button>
+
+            <button
               id="btn-save-project-local"
               type="button"
+              disabled={isSystemTemplate}
               onClick={() => void handleSaveLocal()}
-              className="rpg-btn flex items-center gap-1 rounded-md border-[#44b878]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7fe3ab] hover:border-[#7fe3ab]"
-              title="保存專案至本機（下載 JSON 並同步寫入本地 projedit/）"
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#44b878]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7fe3ab] hover:border-[#7fe3ab] disabled:cursor-not-allowed disabled:opacity-40"
+              title={
+                isSystemTemplate
+                  ? templateLockTooltip
+                  : '保存至 Localhost 並匯出下載專案 JSON 檔'
+              }
             >
-              <Save className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" />
               <span>保存至本地</span>
             </button>
 
             <button
               id="btn-upload-project-github"
               type="button"
+              disabled={isSystemTemplate}
               onClick={() => setHeaderGithubOpen(true)}
-              className="rpg-btn flex items-center gap-1 rounded-md border-[#4c9ef0]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff]"
+              className="rpg-btn flex items-center gap-1 rounded-md border-[#4c9ef0]/60 px-2.5 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff] disabled:cursor-not-allowed disabled:opacity-40"
+              title={
+                isSystemTemplate
+                  ? templateLockTooltip
+                  : '先保存至 Localhost，再上傳至 GitHub 並部署公開遊玩頁'
+              }
             >
               <CloudUpload className="h-3.5 w-3.5" />
-              <span>上傳至 GitHub</span>
+              <span>保存並上傳至 GitHub</span>
             </button>
 
             <button
@@ -272,6 +348,7 @@ export function App() {
               id="btn-open-asset-manager"
               type="button"
               onClick={() => setAssetModalOpen(true)}
+              title="外部圖片素材（全專案共通，系統樣板亦可更換與上傳）"
               className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold"
             >
               <ImageIcon className="h-3.5 w-3.5 text-[#7fe3ab]" />
@@ -302,12 +379,16 @@ export function App() {
             </button>
           </div>
         </div>
-        {localSaveNotice && (
+        {saveToast && (
           <div
             id="local-save-toast"
-            className="border-t border-[#44b878]/40 bg-[#142c22] px-4 py-1.5 text-center text-xs font-semibold text-[#7fe3ab]"
+            className={`border-t px-4 py-1.5 text-center text-xs font-semibold ${
+              saveToast.tone === 'warning'
+                ? 'border-[#e29b38]/40 bg-[#2d2111] text-[#f5c77e]'
+                : 'border-[#44b878]/40 bg-[#142c22] text-[#7fe3ab]'
+            }`}
           >
-            {localSaveNotice}
+            {saveToast.text}
           </div>
         )}
       </header>

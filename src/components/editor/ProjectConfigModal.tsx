@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { Lock, Save, X } from 'lucide-react';
+import { DEFAULT_PLAY_WINDOW_TITLE, normalizeProjectId } from '../../data/projectFactory';
+import { getProjectMode } from '../../engine/floorLabel';
 import { useTowerStore } from '../../store/useTowerStore';
 import type { GameConfig } from '../../types/schema';
 
@@ -8,13 +10,24 @@ interface ProjectConfigModalProps {
 }
 
 export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
-  const config = useTowerStore((s) => s.project.config);
+  const project = useTowerStore((s) => s.project);
+  const config = project.config;
   const updateConfig = useTowerStore((s) => s.updateConfig);
+  const updateProjectMeta = useTowerStore((s) => s.updateProjectMeta);
 
+  const projectMode = getProjectMode(project);
+  const lockedProjectId = normalizeProjectId(projectMode, project.meta.projectId, true);
+
+  const [titleDraft, setTitleDraft] = useState(project.meta.title);
+  const [playTitleDraft, setPlayTitleDraft] = useState(project.meta.playTitle ?? '');
   const [draft, setDraft] = useState<GameConfig>(() => JSON.parse(JSON.stringify(config)));
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    updateProjectMeta({
+      title: titleDraft.trim() || project.meta.title,
+      playTitle: playTitleDraft.trim(),
+    });
     updateConfig((prev) => ({ ...draft, randomMode: prev.randomMode }));
     onClose();
   };
@@ -26,7 +39,7 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
         className="rpg-panel-brass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg p-5"
       >
         <div className="flex items-center justify-between border-b border-[#343d50] pb-3">
-          <h3 className="text-base font-bold text-[#f2ca74]">初始主角屬性與商店定價設定</h3>
+          <h3 className="text-base font-bold text-[#f2ca74]">專案標題、初始屬性與商店設定</h3>
           <button
             type="button"
             onClick={onClose}
@@ -37,6 +50,48 @@ export function ProjectConfigModal({ onClose }: ProjectConfigModalProps) {
         </div>
 
         <form onSubmit={handleSave} className="mt-4 flex flex-col gap-4">
+          {/* Project Identity & Play Window Title */}
+          <div className="flex flex-col gap-2.5 border-b border-[#2c3445] pb-3.5">
+            <div className="text-xs font-semibold text-[#d8a94b]">專案名稱與遊玩窗口標題</div>
+            <label className="flex flex-col gap-1 text-xs text-[#b8c0cf]">
+              <span>專案名稱</span>
+              <input
+                id="config-project-title"
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                className="rpg-inset rounded-md px-2.5 py-1.5 text-sm text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-[#b8c0cf]">
+              <span>遊玩窗口標題名字</span>
+              <input
+                id="config-project-play-title"
+                type="text"
+                value={playTitleDraft}
+                onChange={(e) => setPlayTitleDraft(e.target.value)}
+                placeholder={DEFAULT_PLAY_WINDOW_TITLE}
+                className="rpg-inset rounded-md px-2.5 py-1.5 text-sm text-[#ebe4d3] outline-none focus:border-[#d8a94b]"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-[#b8c0cf]">
+              <span className="flex items-center gap-1">
+                <Lock className="h-3 w-3 text-[#d8a94b]" />
+                文件編號（建立後不可更改）
+              </span>
+              <input
+                type="text"
+                value={lockedProjectId}
+                readOnly
+                disabled
+                className="rpg-inset font-mono-num cursor-not-allowed rounded-md px-2.5 py-1.5 text-sm text-[#8d96a8] opacity-75"
+              />
+              <span className="text-[10px] text-[#8d96a8]">
+                專案建立後不允許更改文件編號，如需修改請透過 Antigravity 提出指令。
+              </span>
+            </label>
+          </div>
+
           {/* Initial Hero Stats */}
           <div>
             <div className="mb-2 text-xs font-semibold text-[#d8a94b]">主角開局初始屬性</div>

@@ -1,11 +1,13 @@
 {
   "schemaVersion": 6,
   "meta": {
-    "projectId": "roguelike01",
+    "projectId": "roguelike00",
     "projectMode": "roguelike",
-    "title": "魔塔 | Roguelike 隨機生成版 (roguelike01)",
+    "title": "魔塔 | 隨機生成版 (系統樣板)",
     "description": "共 53 層（最底層隱藏地牢、0F 地面層、1F～50F 含 25F 固定賢者層、最頂層固定魔王層），支援自動開啟鐵門閘與 Normal/True 雙結局。",
-    "updatedAt": "2026-12-13T10:04:39.489Z"
+    "updatedAt": "2026-12-17T04:09:44.879Z",
+    "playTitle": "魔塔 | Tower of the Sorcerer",
+    "isSystemTemplate": true
   },
   "config": {
     "gridWidth": 15,
