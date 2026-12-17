@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { isSystemTemplateProject } from '../../data/projectFactory';
 import { useTowerStore } from '../../store/useTowerStore';
+import { SyncStatusBadge } from '../common/SyncStatusBadge';
 
 interface FloorBarProps {
   onOpenQuickTest: () => void;
@@ -39,10 +40,12 @@ export function FloorBar({
   onOpenGithubUpload,
 }: FloorBarProps) {
   const project = useTowerStore((s) => s.project);
+  const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const floors = project.floors;
   const variableCount = project.variables?.length ?? 0;
   const projectMode = getProjectMode(project);
   const isRoguelike = projectMode === 'roguelike';
+  const isSystemTemplate = isSystemTemplateProject(project);
   const editingFloorNumber = useTowerStore((s) => s.editingFloorNumber);
   const setEditingFloorNumber = useTowerStore((s) => s.setEditingFloorNumber);
   const addFloor = useTowerStore((s) => s.addFloor);
@@ -283,17 +286,25 @@ export function FloorBar({
           <button
             id="editor-btn-save-upload-github"
             type="button"
-            disabled={isSystemTemplateProject(project)}
+            disabled={isSystemTemplate}
             onClick={onOpenGithubUpload}
             title={
-              isSystemTemplateProject(project)
+              isSystemTemplate
                 ? '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改'
-                : '先保存至 Localhost，再上傳至 GitHub'
+                : `先保存至 Localhost（目前：${projectSyncStatus.localhostSaved ? '已保存' : '未保存'}），再上傳至 GitHub（目前：${projectSyncStatus.githubUploaded ? '已上傳' : '未上傳'}）`
             }
             className="rpg-btn flex items-center gap-1.5 rounded-md border-[#4c9ef0]/60 px-3 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            保存並上傳至 GitHub
+            <span>保存並上傳至 GitHub</span>
+            {!isSystemTemplate && (
+              <SyncStatusBadge
+                id="editor-status-project-github"
+                saved={projectSyncStatus.githubUploaded}
+                savedLabel="已上傳"
+                unsavedLabel="未上傳"
+              />
+            )}
           </button>
         </div>
       </div>

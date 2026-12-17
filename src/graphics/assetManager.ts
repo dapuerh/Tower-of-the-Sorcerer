@@ -236,27 +236,38 @@ function writeLocalOverrides(overrides: Record<string, string>): void {
 }
 
 const PENDING_GITHUB_KEYS_STORAGE_KEY = 'magic_tower_pending_github_keys_v1';
+const PENDING_LOCALHOST_KEYS_STORAGE_KEY = 'magic_tower_pending_localhost_keys_v1';
+const PENDING_LOCALHOST_DELETES_STORAGE_KEY = 'magic_tower_pending_localhost_deletes_v1';
+
+export interface AssetSyncStatus {
+  pendingLocalhostCount: number;
+  pendingGithubCount: number;
+  localhostSaved: boolean;
+  githubUploaded: boolean;
+}
 
 const ASSET_LABEL_MAP: Record<string, string> = Object.fromEntries(
   ASSET_CATALOG.map((item) => [item.key, item.label]),
 );
 
-function readPendingGithubKeys(): Set<string> {
+function readKeySet(storageKey: string): Set<string> {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(PENDING_GITHUB_KEYS_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === 'string')) : new Set();
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((v): v is string => typeof v === 'string'))
+      : new Set();
   } catch {
     return new Set();
   }
 }
 
-function writePendingGithubKeys(keys: Iterable<string>): void {
+function writeKeySet(storageKey: string, keys: Iterable<string>): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(PENDING_GITHUB_KEYS_STORAGE_KEY, JSON.stringify(Array.from(keys)));
+    localStorage.setItem(storageKey, JSON.stringify(Array.from(keys)));
   } catch {
     // Ignore storage errors
   }
@@ -264,6 +275,8 @@ function writePendingGithubKeys(keys: Iterable<string>): void {
 
 class AssetManagerImpl {
   private images = new Map<string, HTMLImageElement | null>();
+  private pendingLocalhostUploads = new Map<string, PendingGithubAsset>();
+  private pendingLocalhostDeletes = new Set<string>();
   private pendingGithubUploads = new Map<string, PendingGithubAsset>();
   private loaded = false;
   private listeners = new Set<() => void>();
@@ -278,7 +291,9 @@ class AssetManagerImpl {
   }
 
   private syncPendingKeysStorage(): void {
-    writePendingGithubKeys(this.pendingGithubUploads.keys());
+    writeKeySet(PENDING_GITHUB_KEYS_STORAGE_KEY, this.pendingGithubUploads.keys());
+    writeKeySet(PENDING_LOCALHOST_KEYS_STORAGE_KEY, this.pendingLocalhostUploads.keys());
+    writeKeySet(PENDING_LOCALHOST_DELETES_STORAGE_KEY, this.pendingLocalhostDeletes);
   }
 
   /**
@@ -295,27 +310,50 @@ class AssetManagerImpl {
     }
 
     const localOverrides = readLocalOverrides();
-    const savedPendingKeys = readPendingGithubKeys();
+    const savedPendingGithubKeys = readKeySet(PENDING_GITHUB_KEYS_STORAGE_KEY);
+    const savedPendingLocalKeys = readKeySet(PENDING_LOCALHOST_KEYS_STORAGE_KEY);
+    const savedPendingDeletes = readKeySet(PENDING_LOCALHOST_DELETES_STORAGE_KEY);
     const entries = Object.entries(customPaths);
 
     const baseUrl = import.meta.env.BASE_URL ?? '/';
     const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
 
+    this.pendingLocalhostUploads.clear();
+    this.pendingLocalhostDeletes.clear();
+    this.pendingGithubUploads.clear();
+
     await Promise.all(
       entries.map(async ([key, relativePath]) => {
         const cleanRel = relativePath.replace(/^\/+/, '');
         const normalizedUrl = `${cleanBase}${cleanRel}`;
+
+        if (savedPendingDeletes.has(key)) {
+          this.pendingLocalhostDeletes.add(key);
+          this.images.set(key, null);
+          return;
+        }
+
         let img: HTMLImageElement | null = null;
-        // 若使用者剛在瀏覽器選擇了尚未推送至 GitHub 的新圖片，優先顯示該新圖
-        if (savedPendingKeys.has(key) && localOverrides[key]) {
+        const hasPendingOverride =
+          (savedPendingGithubKeys.has(key) || savedPendingLocalKeys.has(key)) &&
+          Boolean(localOverrides[key]);
+
+        // 若使用者剛在瀏覽器選擇了尚未保存至 Localhost 或尚未推送至 GitHub 的新圖片，優先顯示該新圖
+        if (hasPendingOverride) {
           img = await loadSingleImage(localOverrides[key]);
           if (img) {
-            this.pendingGithubUploads.set(key, {
+            const payload: PendingGithubAsset = {
               key,
               label: ASSET_LABEL_MAP[key] ?? key,
               relativePath,
               dataUrl: localOverrides[key],
-            });
+            };
+            if (savedPendingLocalKeys.has(key)) {
+              this.pendingLocalhostUploads.set(key, payload);
+            }
+            if (savedPendingGithubKeys.has(key)) {
+              this.pendingGithubUploads.set(key, payload);
+            }
           }
         }
         if (!img) {
@@ -329,6 +367,7 @@ class AssetManagerImpl {
     );
 
     this.loaded = true;
+    this.syncPendingKeysStorage();
     this.notify();
 
     const snapshot: Record<string, HTMLImageElement | null> = {};
@@ -356,10 +395,10 @@ class AssetManagerImpl {
   }
 
   /**
-   * 上傳單張圖片至指定素材鍵值：
-   * 1. 優先呼叫 Vite 開發端點直接寫入專案根目錄 assets/images/...
-   * 2. 若在純靜態環境無 API，則自動退回存入瀏覽器 LocalStorage 並立即套用
-   * 3. 同時加入「待上傳至 GitHub」佇列，方便點擊「確認上傳並保存至 GitHub」一次同步
+   * 選取單張圖片至指定素材鍵值：
+   * - 立即在瀏覽器預覽套用（暫存於記憶體與 LocalStorage）
+   * - 標記為「未保存（Localhost）」與「未上傳（GitHub）」，與專案本身保存狀態完全獨立
+   * - 需點擊「保存至 Localhost」才會寫入 assets/images/...；點擊「上傳至 GitHub」才會推送至倉庫
    */
   async uploadAsset(
     key: string,
@@ -372,96 +411,162 @@ class AssetManagerImpl {
 
     try {
       const dataUrl = await readFileAsDataUrl(file);
-      let persistedToDisk = false;
-
-      try {
-        const res = await fetch('/api/assets/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ relativePath, dataUrl }),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as { ok?: boolean };
-          persistedToDisk = Boolean(json.ok);
-        }
-      } catch {
-        persistedToDisk = false;
-      }
-
-      if (persistedToDisk) {
-        const overrides = readLocalOverrides();
-        if (overrides[key]) {
-          delete overrides[key];
-          writeLocalOverrides(overrides);
-        }
-        const bustUrl = `/${relativePath}?v=${Date.now()}`;
-        const loadedImg = await loadSingleImage(bustUrl);
-        if (!loadedImg) {
-          return { ok: false, persistedToDisk: true, message: '圖片寫入成功但瀏覽器解碼失敗，請確認為有效 PNG 圖片' };
-        }
-        this.images.set(key, loadedImg);
-        this.pendingGithubUploads.set(key, {
-          key,
-          label: ASSET_LABEL_MAP[key] ?? key,
-          relativePath,
-          dataUrl,
-        });
-        this.syncPendingKeysStorage();
-        this.notify();
-        return {
-          ok: true,
-          persistedToDisk: true,
-          message: `已寫入 ${relativePath} 並加入待同步 GitHub 佇列！`,
-        };
-      }
-
-      // Fallback for static hosting without Vite dev server
       const loadedImg = await loadSingleImage(dataUrl);
       if (!loadedImg) {
         return { ok: false, persistedToDisk: false, message: '無法解析圖片內容，請確認檔案格式' };
       }
+
       const overrides = readLocalOverrides();
       overrides[key] = dataUrl;
       writeLocalOverrides(overrides);
-      this.images.set(key, loadedImg);
-      this.pendingGithubUploads.set(key, {
+
+      const payload: PendingGithubAsset = {
         key,
         label: ASSET_LABEL_MAP[key] ?? key,
         relativePath,
         dataUrl,
-      });
+      };
+      this.pendingLocalhostDeletes.delete(key);
+      this.pendingLocalhostUploads.set(key, payload);
+      this.pendingGithubUploads.set(key, payload);
+      this.images.set(key, loadedImg);
       this.syncPendingKeysStorage();
       this.notify();
+
       return {
         ok: true,
         persistedToDisk: false,
-        message: `已套用預覽並加入待上傳 GitHub 佇列（${relativePath}）`,
+        message: `已即時預覽套用 ${relativePath}（狀態：未保存至 Localhost / 未上傳至 GitHub）。`,
       };
     } catch (err) {
       return {
         ok: false,
         persistedToDisk: false,
-        message: err instanceof Error ? err.message : '上傳圖片失敗',
+        message: err instanceof Error ? err.message : '讀取圖片失敗',
       };
     }
   }
 
   /**
-   * 刪除已上傳的外部圖片並立刻退回內建程式化像素繪製
+   * 將所有待保存的圖片變更（新增／覆寫／移除）寫入 Localhost 磁碟（assets/images/...）
+   */
+  async savePendingToLocalhost(): Promise<{
+    ok: boolean;
+    savedCount: number;
+    deletedCount: number;
+    failedCount: number;
+    message: string;
+  }> {
+    const uploadEntries = Array.from(this.pendingLocalhostUploads.values());
+    const deleteKeys = Array.from(this.pendingLocalhostDeletes.values());
+    if (uploadEntries.length === 0 && deleteKeys.length === 0) {
+      return {
+        ok: true,
+        savedCount: 0,
+        deletedCount: 0,
+        failedCount: 0,
+        message: '所有圖片素材皆已保存至 Localhost。',
+      };
+    }
+
+    let savedCount = 0;
+    let deletedCount = 0;
+    let failedCount = 0;
+    const overrides = readLocalOverrides();
+    let overridesChanged = false;
+
+    for (const item of uploadEntries) {
+      try {
+        const res = await fetch('/api/assets/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ relativePath: item.relativePath, dataUrl: item.dataUrl }),
+        });
+        if (!res.ok) {
+          failedCount++;
+          continue;
+        }
+        const json = (await res.json()) as { ok?: boolean };
+        if (!json.ok) {
+          failedCount++;
+          continue;
+        }
+        this.pendingLocalhostUploads.delete(item.key);
+        savedCount++;
+
+        // 若該圖片已無待上傳 GitHub，可移除 localStorage 暫存以節省空間
+        if (!this.pendingGithubUploads.has(item.key) && overrides[item.key]) {
+          delete overrides[item.key];
+          overridesChanged = true;
+        }
+      } catch {
+        failedCount++;
+      }
+    }
+
+    for (const key of deleteKeys) {
+      const relativePath = ASSET_PATHS[key];
+      if (!relativePath) {
+        this.pendingLocalhostDeletes.delete(key);
+        continue;
+      }
+      try {
+        const res = await fetch('/api/assets/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ relativePath }),
+        });
+        if (res.ok) {
+          this.pendingLocalhostDeletes.delete(key);
+          deletedCount++;
+        } else {
+          failedCount++;
+        }
+      } catch {
+        failedCount++;
+      }
+    }
+
+    if (overridesChanged) {
+      writeLocalOverrides(overrides);
+    }
+    this.syncPendingKeysStorage();
+    this.notify();
+
+    if (failedCount === 0) {
+      const parts: string[] = [];
+      if (savedCount > 0) parts.push(`寫入 ${savedCount} 張`);
+      if (deletedCount > 0) parts.push(`移除 ${deletedCount} 張`);
+      return {
+        ok: true,
+        savedCount,
+        deletedCount,
+        failedCount: 0,
+        message: `圖片素材已保存至 Localhost（${parts.join('、')}）！`,
+      };
+    }
+
+    return {
+      ok: false,
+      savedCount,
+      deletedCount,
+      failedCount,
+      message:
+        savedCount > 0 || deletedCount > 0
+          ? `部分圖片已保存（成功 ${savedCount + deletedCount}，失敗 ${failedCount}），未完成項目仍保留於瀏覽器暫存。`
+          : '目前無法連線至 Localhost 伺服器（線上版環境），圖片變更仍暫存於瀏覽器本機。',
+    };
+  }
+
+  /**
+   * 標記移除已套用的外部圖片並立刻退回內建程式化像素繪製（需按「保存至 Localhost」才會刪除磁碟檔）
    */
   async removeAsset(key: string): Promise<{ ok: boolean }> {
     const relativePath = ASSET_PATHS[key];
     if (!relativePath) return { ok: false };
 
-    try {
-      await fetch('/api/assets/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ relativePath }),
-      });
-    } catch {
-      // Ignore network error in static mode
-    }
+    const wasLoaded = this.images.get(key) !== null && this.images.get(key) !== undefined;
+    const wasOnlyStagedLocally = this.pendingLocalhostUploads.has(key);
 
     const overrides = readLocalOverrides();
     if (overrides[key]) {
@@ -469,9 +574,14 @@ class AssetManagerImpl {
       writeLocalOverrides(overrides);
     }
 
+    this.pendingLocalhostUploads.delete(key);
     this.pendingGithubUploads.delete(key);
-    this.syncPendingKeysStorage();
+    if (wasLoaded && !wasOnlyStagedLocally) {
+      this.pendingLocalhostDeletes.add(key);
+    }
+
     this.images.set(key, null);
+    this.syncPendingKeysStorage();
     this.notify();
     return { ok: true };
   }
@@ -484,17 +594,42 @@ class AssetManagerImpl {
     return this.pendingGithubUploads.size;
   }
 
+  getPendingLocalhostCount(): number {
+    return this.pendingLocalhostUploads.size + this.pendingLocalhostDeletes.size;
+  }
+
   isPendingGithub(key: string): boolean {
     return this.pendingGithubUploads.has(key);
   }
 
+  isPendingLocalhost(key: string): boolean {
+    return this.pendingLocalhostUploads.has(key) || this.pendingLocalhostDeletes.has(key);
+  }
+
+  getSyncStatus(): AssetSyncStatus {
+    const pendingLocalhostCount = this.getPendingLocalhostCount();
+    const pendingGithubCount = this.getPendingGithubCount();
+    return {
+      pendingLocalhostCount,
+      pendingGithubCount,
+      localhostSaved: pendingLocalhostCount === 0,
+      githubUploaded: pendingGithubCount === 0,
+    };
+  }
+
   markGithubSynced(keys?: string[]): void {
-    if (!keys) {
-      this.pendingGithubUploads.clear();
-    } else {
-      for (const k of keys) {
-        this.pendingGithubUploads.delete(k);
+    const overrides = readLocalOverrides();
+    let overridesChanged = false;
+    const syncedKeys = keys ?? Array.from(this.pendingGithubUploads.keys());
+    for (const k of syncedKeys) {
+      this.pendingGithubUploads.delete(k);
+      if (!this.pendingLocalhostUploads.has(k) && overrides[k]) {
+        delete overrides[k];
+        overridesChanged = true;
       }
+    }
+    if (overridesChanged) {
+      writeLocalOverrides(overrides);
     }
     this.syncPendingKeysStorage();
     this.notify();

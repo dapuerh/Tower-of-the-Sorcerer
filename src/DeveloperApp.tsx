@@ -25,6 +25,7 @@ import {
 import { GithubProjectUploadModal } from './components/common/GithubProjectUploadModal';
 import { JsonIOModal } from './components/common/JsonIOModal';
 import { PortableExeModal } from './components/common/PortableExeModal';
+import { SyncStatusBadge } from './components/common/SyncStatusBadge';
 import { VariableListModal } from './components/common/VariableListModal';
 import { DevProjectHub } from './components/dev/DevProjectHub';
 import { EditorView } from './components/editor/EditorView';
@@ -40,12 +41,13 @@ import {
   normalizeProjectId,
 } from './data/projectFactory';
 import { getProjectMode } from './engine/floorLabel';
-import { AssetManager } from './graphics/assetManager';
+import { AssetManager, type AssetSyncStatus } from './graphics/assetManager';
 import { useTowerStore } from './store/useTowerStore';
 import type { AppMode } from './types/schema';
 
 export function App() {
   const project = useTowerStore((s) => s.project);
+  const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const mode = useTowerStore((s) => s.mode);
   const setMode = useTowerStore((s) => s.setMode);
   const hasEnteredDevProject = useTowerStore((s) => s.hasEnteredDevProject);
@@ -65,6 +67,9 @@ export function App() {
 
   const [devUnlocked, setDevUnlocked] = useState<boolean>(isDevSessionUnlocked);
   const [assetStats, setAssetStats] = useState(() => AssetManager.getStats());
+  const [assetSyncStatus, setAssetSyncStatus] = useState<AssetSyncStatus>(() =>
+    AssetManager.getSyncStatus(),
+  );
   const [headerGithubOpen, setHeaderGithubOpen] = useState(false);
   const [saveToast, setSaveToast] = useState<{ text: string; tone: 'success' | 'warning' } | null>(
     null,
@@ -78,7 +83,10 @@ export function App() {
   useEffect(() => {
     if (!devUnlocked) return;
     void refreshProjectRegistry();
-    return AssetManager.subscribe(() => setAssetStats(AssetManager.getStats()));
+    return AssetManager.subscribe(() => {
+      setAssetStats(AssetManager.getStats());
+      setAssetSyncStatus(AssetManager.getSyncStatus());
+    });
   }, [devUnlocked, refreshProjectRegistry]);
 
   useEffect(() => {
@@ -289,6 +297,15 @@ export function App() {
             >
               <HardDrive className="h-3.5 w-3.5" />
               <span>保存至Localhost</span>
+              {!isSystemTemplate && (
+                <SyncStatusBadge
+                  id="status-project-localhost"
+                  saved={projectSyncStatus.localhostSaved}
+                  savedLabel="已保存"
+                  unsavedLabel="未保存"
+                  title="專案（地圖編輯器／怪物與道具後台／變量列表）之 Localhost 保存狀態"
+                />
+              )}
             </button>
 
             <button
@@ -321,6 +338,15 @@ export function App() {
             >
               <CloudUpload className="h-3.5 w-3.5" />
               <span>保存並上傳至 GitHub</span>
+              {!isSystemTemplate && (
+                <SyncStatusBadge
+                  id="status-project-github"
+                  saved={projectSyncStatus.githubUploaded}
+                  savedLabel="已上傳"
+                  unsavedLabel="未上傳"
+                  title="專案（地圖編輯器／怪物與道具後台／變量列表）之 GitHub 上傳狀態"
+                />
+              )}
             </button>
 
             <button
@@ -339,6 +365,7 @@ export function App() {
               type="button"
               onClick={() => setVariableListOpen(true)}
               className="rpg-btn flex items-center gap-1 rounded-md border-[#38bdf8]/50 px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] hover:border-[#38bdf8]"
+              title={`檢視與調整 ${projectId} 專屬變量列表（不與其他專案共用）`}
             >
               <ListFilter className="h-3.5 w-3.5" />
               <span>變量列表</span>
@@ -348,7 +375,7 @@ export function App() {
               id="btn-open-asset-manager"
               type="button"
               onClick={() => setAssetModalOpen(true)}
-              title="外部圖片素材（全專案共通，系統樣板亦可更換與上傳）"
+              title="外部圖片素材（全專案共通，與專案保存狀態獨立）"
               className="rpg-btn flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold"
             >
               <ImageIcon className="h-3.5 w-3.5 text-[#7fe3ab]" />
@@ -356,6 +383,26 @@ export function App() {
               <span className="font-mono-num rounded bg-[#141923] px-1 py-0.5 text-[10px] text-[#98a1b2]">
                 {assetStats.loadedCount}/{assetStats.totalCount}
               </span>
+              {!assetSyncStatus.localhostSaved && (
+                <SyncStatusBadge
+                  id="status-header-assets-localhost"
+                  saved={false}
+                  savedLabel="已保存"
+                  unsavedLabel="未保存"
+                  count={assetSyncStatus.pendingLocalhostCount}
+                  title="圖片素材有尚未保存至 Localhost 的變更（與專案狀態獨立）"
+                />
+              )}
+              {!assetSyncStatus.githubUploaded && (
+                <SyncStatusBadge
+                  id="status-header-assets-github"
+                  saved={false}
+                  savedLabel="已上傳"
+                  unsavedLabel="未上傳"
+                  count={assetSyncStatus.pendingGithubCount}
+                  title="圖片素材有尚未上傳至 GitHub 的變更（與專案狀態獨立）"
+                />
+              )}
             </button>
 
             <button

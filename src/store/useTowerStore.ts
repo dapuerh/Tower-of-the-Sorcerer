@@ -146,7 +146,64 @@ function getSlotsKeyForProject(project: TowerProjectData): string {
   return getSaveSlotsStorageKey(IS_STANDARD_EDITION ? 'standard' : 'developer', mode, id);
 }
 
-function persistProject(project: TowerProjectData): void {
+export interface ProjectSyncStatus {
+  localhostSaved: boolean;
+  githubUploaded: boolean;
+}
+
+const SYNC_STATUS_STORAGE_KEY = 'magic_tower_project_sync_status_v1';
+
+const CLEAN_SYNC_STATUS: ProjectSyncStatus = {
+  localhostSaved: true,
+  githubUploaded: true,
+};
+
+function loadSyncStatusMap(): Record<string, ProjectSyncStatus> {
+  if (IS_STANDARD_EDITION || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(SYNC_STATUS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, Partial<ProjectSyncStatus>>;
+    const result: Record<string, ProjectSyncStatus> = {};
+    for (const [id, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue;
+      if (isSystemTemplateId(id)) continue;
+      result[id] = {
+        localhostSaved: Boolean(val.localhostSaved),
+        githubUploaded: Boolean(val.githubUploaded),
+      };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeSyncStatusMap(map: Record<string, ProjectSyncStatus>): void {
+  if (IS_STANDARD_EDITION || typeof localStorage === 'undefined') return;
+  try {
+    const filtered: Record<string, ProjectSyncStatus> = {};
+    for (const [id, val] of Object.entries(map)) {
+      if (isSystemTemplateId(id)) continue;
+      filtered[id] = val;
+    }
+    localStorage.setItem(SYNC_STATUS_STORAGE_KEY, JSON.stringify(filtered));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getNormalizedProjectId(project: TowerProjectData): string {
+  const mode = getProjectMode(project);
+  return normalizeProjectId(mode, project.meta.projectId, true);
+}
+
+let projectDirtyListener: ((project: TowerProjectData) => void) | null = null;
+
+function persistProject(project: TowerProjectData, markDirty = true): void {
+  if (markDirty && !IS_STANDARD_EDITION) {
+    projectDirtyListener?.(project);
+  }
   // 系統樣板（play00 / roguelike00）僅允許在記憶體中試編輯，絕不寫入本機或磁碟
   if (isSystemTemplateProject(project)) return;
   if (!IS_STANDARD_EDITION) {
@@ -204,6 +261,9 @@ interface TowerStore {
   // Multi-project Hub & projedit management
   activeProjectMeta: ProjectEntryMeta;
   projectRegistry: ProjectEntryMeta[];
+  projectSyncStatus: ProjectSyncStatus;
+  projectSyncStatusMap: Record<string, ProjectSyncStatus>;
+  markProjectGithubUploaded: (projectId?: string) => void;
   hasEnteredDevProject: boolean;
   isPortableExeModalOpen: boolean;
   setPortableExeModalOpen: (open: boolean) => void;
@@ -361,6 +421,9 @@ const initialProject = loadSavedProject();
 const initialProjectMeta = buildProjectEntryMeta(initialProject, 'local');
 const initialRuntime = createInitialRuntime(initialProject);
 const initialSaves = loadSaveSlotsSync(initialProject);
+const initialSyncStatusMap = loadSyncStatusMap();
+const initialSyncStatus =
+  initialSyncStatusMap[initialProjectMeta.id] ?? { ...CLEAN_SYNC_STATUS };
 
 export const useTowerStore = create<TowerStore>((set, get) => ({
   project: initialProject,
@@ -368,6 +431,25 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   saveSlots: initialSaves,
   activeProjectMeta: initialProjectMeta,
   projectRegistry: [],
+  projectSyncStatus: initialSyncStatus,
+  projectSyncStatusMap: initialSyncStatusMap,
+  markProjectGithubUploaded: (overrideProjectId) => {
+    const { project, projectSyncStatusMap, projectSyncStatus } = get();
+    const targetId = overrideProjectId?.trim().toLowerCase() || getNormalizedProjectId(project);
+    if (isSystemTemplateId(targetId)) return;
+    const prev = projectSyncStatusMap[targetId] ?? {
+      localhostSaved: projectSyncStatus.localhostSaved,
+      githubUploaded: false,
+    };
+    const nextEntry: ProjectSyncStatus = { ...prev, githubUploaded: true };
+    const nextMap = { ...projectSyncStatusMap, [targetId]: nextEntry };
+    writeSyncStatusMap(nextMap);
+    const isCurrent = getNormalizedProjectId(project) === targetId;
+    set({
+      projectSyncStatusMap: nextMap,
+      ...(isCurrent ? { projectSyncStatus: nextEntry } : {}),
+    });
+  },
   hasEnteredDevProject: IS_STANDARD_EDITION,
   isPortableExeModalOpen: false,
   setPortableExeModalOpen: (open) =>
@@ -398,8 +480,14 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
             allowSystemTemplate: false,
           });
     const meta = await saveLocalProjectToIdb(created);
-    await trySaveProjectToDevDisk(created);
-    persistProject(created);
+    const disk = await trySaveProjectToDevDisk(created);
+    persistProject(created, false);
+    const createdStatus: ProjectSyncStatus = {
+      localhostSaved: disk.ok,
+      githubUploaded: false,
+    };
+    const nextStatusMap = { ...get().projectSyncStatusMap, [meta.id]: createdStatus };
+    writeSyncStatusMap(nextStatusMap);
     const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(created));
     const startFloor =
       created.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
@@ -408,8 +496,13 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 
     set((s) => ({
       project: created,
-      activeProjectMeta: meta,
-      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      activeProjectMeta: { ...meta, source: disk.ok ? 'repo' : 'local' },
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, {
+        ...meta,
+        source: disk.ok ? 'repo' : 'local',
+      }),
+      projectSyncStatus: createdStatus,
+      projectSyncStatusMap: nextStatusMap,
       runtime: createInitialRuntime(created),
       saveSlots: isolatedSaves,
       hasEnteredDevProject: true,
@@ -431,8 +524,18 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   openProjectEntry: async (entry) => {
     const loaded = await loadProjectByEntry(entry);
     if (!loaded) return false;
-    const isTemplate = Boolean(entry.isSystemTemplate) || isSystemTemplateId(entry.id) || isSystemTemplateProject(loaded);
+    const isTemplate =
+      Boolean(entry.isSystemTemplate) ||
+      isSystemTemplateId(entry.id) ||
+      isSystemTemplateProject(loaded);
     const meta = buildProjectEntryMeta(loaded, isTemplate ? 'repo' : entry.source ?? 'local');
+    const storedStatus = isTemplate ? null : get().projectSyncStatusMap[meta.id];
+    const resolvedStatus: ProjectSyncStatus = isTemplate
+      ? { ...CLEAN_SYNC_STATUS }
+      : storedStatus ??
+        (entry.source === 'repo'
+          ? { localhostSaved: true, githubUploaded: true }
+          : { localhostSaved: false, githubUploaded: false });
     const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
     const startFloor =
       loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
@@ -442,6 +545,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       project: loaded,
       activeProjectMeta: meta,
       projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      projectSyncStatus: resolvedStatus,
       runtime: createInitialRuntime(loaded),
       saveSlots: isolatedSaves,
       hasEnteredDevProject: true,
@@ -485,8 +589,14 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         };
       }
       const meta = await saveLocalProjectToIdb(loaded);
-      await trySaveProjectToDevDisk(loaded);
-      persistProject(loaded);
+      const disk = await trySaveProjectToDevDisk(loaded);
+      persistProject(loaded, false);
+      const importedStatus: ProjectSyncStatus = {
+        localhostSaved: disk.ok,
+        githubUploaded: false,
+      };
+      const nextStatusMap = { ...get().projectSyncStatusMap, [meta.id]: importedStatus };
+      writeSyncStatusMap(nextStatusMap);
       const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
       const startFloor =
         loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
@@ -494,8 +604,13 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         0;
       set((s) => ({
         project: loaded,
-        activeProjectMeta: meta,
-        projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+        activeProjectMeta: { ...meta, source: disk.ok ? 'repo' : 'local' },
+        projectRegistry: upsertRegistryEntry(s.projectRegistry, {
+          ...meta,
+          source: disk.ok ? 'repo' : 'local',
+        }),
+        projectSyncStatus: importedStatus,
+        projectSyncStatusMap: nextStatusMap,
         runtime: createInitialRuntime(loaded),
         saveSlots: isolatedSaves,
         hasEnteredDevProject: true,
@@ -527,8 +642,12 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     }
     await deleteLocalProjectFromIdb(entry.id);
     await tryDeleteProjectFromDevDisk(entry);
+    const nextStatusMap = { ...get().projectSyncStatusMap };
+    delete nextStatusMap[entry.id];
+    writeSyncStatusMap(nextStatusMap);
     set((s) => ({
       projectRegistry: s.projectRegistry.filter((item) => item.id !== entry.id),
+      projectSyncStatusMap: nextStatusMap,
     }));
     await get().refreshProjectRegistry();
     return { ok: true, message: `已刪除專案 ${entry.id}。` };
@@ -586,12 +705,21 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const stamped = get().applyAndSaveProject();
     const meta = await saveLocalProjectToIdb(stamped);
     const disk = await trySaveProjectToDevDisk(stamped);
+    const prevStatus = get().projectSyncStatusMap[meta.id] ?? get().projectSyncStatus;
+    const nextStatus: ProjectSyncStatus = {
+      localhostSaved: disk.ok,
+      githubUploaded: prevStatus.githubUploaded,
+    };
+    const nextStatusMap = { ...get().projectSyncStatusMap, [meta.id]: nextStatus };
+    writeSyncStatusMap(nextStatusMap);
     set((s) => ({
       activeProjectMeta: { ...meta, source: disk.ok ? 'repo' : 'local' },
       projectRegistry: upsertRegistryEntry(s.projectRegistry, {
         ...meta,
         source: disk.ok ? 'repo' : 'local',
       }),
+      projectSyncStatus: nextStatus,
+      projectSyncStatusMap: nextStatusMap,
     }));
     if (disk.ok) {
       return {
@@ -1203,9 +1331,47 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     }));
     const varApplied = applyVariableChanges(runtime, project, varChanges);
     const gateCheck = applyAutoOpenIronGates(varApplied.runtime, project);
-    set({
-      runtime: gateCheck.runtime,
-    });
+
+    // 同步至當前專案獨立的 project.variables（與其他專案完全隔離），有實際變動時標記未保存/未上傳
+    const existingVars = [...(project.variables ?? [])];
+    const existingMap = new Map(existingVars.map((v, idx) => [v.name.trim(), { v, idx }]));
+    let changed = false;
+    for (const [rawName, rawAmount] of Object.entries(values)) {
+      const name = rawName.trim();
+      if (!name) continue;
+      const amount = Number.isFinite(rawAmount) ? rawAmount : 0;
+      const found = existingMap.get(name);
+      if (found) {
+        if (found.v.initialValue !== amount) {
+          existingVars[found.idx] = { ...found.v, initialValue: amount };
+          changed = true;
+        }
+      } else {
+        existingVars.push({ name, initialValue: amount });
+        changed = true;
+      }
+      const prevRuntimeVal = runtime.variables?.[name];
+      if (prevRuntimeVal !== amount) {
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      const nextProject: TowerProjectData = {
+        ...project,
+        meta: { ...project.meta, updatedAt: new Date().toISOString() },
+        variables: existingVars,
+      };
+      persistProject(nextProject);
+      set({
+        project: nextProject,
+        runtime: gateCheck.runtime,
+      });
+    } else {
+      set({
+        runtime: gateCheck.runtime,
+      });
+    }
   },
 
   restartGame: () => {
@@ -2346,7 +2512,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         randomMode: mode === 'roguelike',
       },
     };
-    persistProject(stampedProject);
+    persistProject(stampedProject, false);
     const meta = buildProjectEntryMeta(stampedProject, 'local');
     set({
       project: stampedProject,
@@ -2381,24 +2547,37 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const meta = buildProjectEntryMeta(remote, 'repo');
     const syncSaves = loadSaveSlotsSync(remote);
     if (!IS_STANDARD_EDITION) {
-      persistProject(remote);
+      persistProject(remote, false);
     }
-    set((s) => ({
-      project: remote,
-      activeProjectMeta: meta,
-      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
-      runtime: createInitialRuntime(remote),
-      saveSlots: syncSaves,
-      editingFloorNumber:
-        remote.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
-        remote.floors[0]?.floorNumber ??
-        0,
-      activeBattle: null,
-      isShopOpen: false,
-      isTeleporterOpen: false,
-      effects: [],
-      combatFlash: null,
-    }));
+    const remoteStatus: ProjectSyncStatus = { localhostSaved: true, githubUploaded: true };
+    const isRemoteTemplate = isSystemTemplateProject(remote);
+    const remoteId = getNormalizedProjectId(remote);
+    set((s) => {
+      const nextStatusMap = isRemoteTemplate
+        ? s.projectSyncStatusMap
+        : { ...s.projectSyncStatusMap, [remoteId]: remoteStatus };
+      if (!isRemoteTemplate) {
+        writeSyncStatusMap(nextStatusMap);
+      }
+      return {
+        project: remote,
+        activeProjectMeta: meta,
+        projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+        projectSyncStatus: remoteStatus,
+        projectSyncStatusMap: nextStatusMap,
+        runtime: createInitialRuntime(remote),
+        saveSlots: syncSaves,
+        editingFloorNumber:
+          remote.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
+          remote.floors[0]?.floorNumber ??
+          0,
+        activeBattle: null,
+        isShopOpen: false,
+        isTeleporterOpen: false,
+        effects: [],
+        combatFlash: null,
+      };
+    });
     void loadProjectSaveSlots(getSlotsKeyForProject(remote)).then((slots) => {
       if (get().project.meta.projectId === remote.meta.projectId) {
         set({ saveSlots: slots });
@@ -2445,3 +2624,32 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     }));
   },
 }));
+
+projectDirtyListener = (mutatedProject) => {
+  const id = getNormalizedProjectId(mutatedProject);
+  const isTemplate = isSystemTemplateProject(mutatedProject);
+  const dirty: ProjectSyncStatus = { localhostSaved: false, githubUploaded: false };
+  const state = useTowerStore.getState();
+  const isCurrent = getNormalizedProjectId(state.project) === id;
+  if (isTemplate) {
+    if (isCurrent && (state.projectSyncStatus.localhostSaved || state.projectSyncStatus.githubUploaded)) {
+      useTowerStore.setState({ projectSyncStatus: dirty });
+    }
+    return;
+  }
+  const prev = state.projectSyncStatusMap[id];
+  if (
+    prev &&
+    !prev.localhostSaved &&
+    !prev.githubUploaded &&
+    (!isCurrent || (!state.projectSyncStatus.localhostSaved && !state.projectSyncStatus.githubUploaded))
+  ) {
+    return;
+  }
+  const nextMap = { ...state.projectSyncStatusMap, [id]: dirty };
+  writeSyncStatusMap(nextMap);
+  useTowerStore.setState({
+    projectSyncStatusMap: nextMap,
+    ...(isCurrent ? { projectSyncStatus: dirty } : {}),
+  });
+};

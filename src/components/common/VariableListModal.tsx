@@ -1,15 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ListFilter, LogOut, SlidersHorizontal, X } from 'lucide-react';
 import { IS_STANDARD_EDITION } from '../../config/edition';
+import { isSystemTemplateProject, normalizeProjectId } from '../../data/projectFactory';
 import { formatAppearConditionLabel } from '../../engine/events';
+import { getProjectMode } from '../../engine/floorLabel';
 import { useTowerStore } from '../../store/useTowerStore';
+import { SyncStatusBadge } from './SyncStatusBadge';
 
 export function VariableListModal() {
   const isOpen = useTowerStore((s) => s.isVariableListOpen);
   const setOpen = useTowerStore((s) => s.setVariableListOpen);
   const project = useTowerStore((s) => s.project);
+  const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const runtime = useTowerStore((s) => s.runtime);
   const setRuntimeVariables = useTowerStore((s) => s.setRuntimeVariables);
+
+  const projectMode = getProjectMode(project);
+  const projectId = normalizeProjectId(projectMode, project.meta.projectId, true);
+  const isSystemTemplate = isSystemTemplateProject(project);
 
   const variableEntries = useMemo(() => {
     const map = new Map<string, { name: string; initialValue: number; description?: string }>();
@@ -48,7 +56,7 @@ export function VariableListModal() {
     );
     setAppliedNotice(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, project.meta.projectId]);
 
   if (IS_STANDARD_EDITION || !isOpen) {
     return null;
@@ -99,9 +107,9 @@ export function VariableListModal() {
         className="rpg-panel-brass w-full max-w-md rounded-xl p-5 shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2b3447] pb-3">
-          <div className="flex items-center gap-2">
-            <ListFilter className="h-5 w-5 text-[#7dd3fc]" />
+        <div className="flex items-start justify-between gap-2 border-b border-[#2b3447] pb-3">
+          <div className="flex items-start gap-2">
+            <ListFilter className="mt-0.5 h-5 w-5 shrink-0 text-[#7dd3fc]" />
             <div>
               <h2 id="variable-list-title" className="text-base font-bold text-[#f2ca74]">
                 變量列表
@@ -109,6 +117,12 @@ export function VariableListModal() {
               <p className="text-[11px] text-[#8d96a8]">
                 變量於遊戲界面預設隱藏，僅於此後台檢視與調整數值。
               </p>
+              <span
+                id="var-list-project-scope-badge"
+                className="font-mono-num mt-1 inline-flex items-center rounded border border-[#38bdf8]/45 bg-[#102436] px-2 py-0.5 text-[10px] font-semibold text-[#7dd3fc]"
+              >
+                目前專案：{projectId}（僅此專案獨立使用，不與其他專案共用）
+              </span>
             </div>
           </div>
           <button
@@ -213,25 +227,47 @@ export function VariableListModal() {
         </div>
 
         {/* Footer Buttons: [套用] / [退出] */}
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-[#2b3447] pt-3">
-          <button
-            id="btn-var-list-exit"
-            type="button"
-            onClick={handleExit}
-            className="rpg-btn flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-semibold text-[#c8d0de]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            退出
-          </button>
-          <button
-            id="btn-var-list-apply"
-            type="submit"
-            disabled={!selectedEntry}
-            className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Check className="h-3.5 w-3.5" />
-            套用
-          </button>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#2b3447] pt-3">
+          {!isSystemTemplate ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <SyncStatusBadge
+                id="var-status-project-localhost"
+                saved={projectSyncStatus.localhostSaved}
+                savedLabel="已保存"
+                unsavedLabel="未保存"
+                title="Localhost 保存狀態（套用變量修改後請保存至 Localhost）"
+              />
+              <SyncStatusBadge
+                id="var-status-project-github"
+                saved={projectSyncStatus.githubUploaded}
+                savedLabel="已上傳"
+                unsavedLabel="未上傳"
+                title="GitHub 上傳狀態"
+              />
+            </div>
+          ) : (
+            <span className="text-[10px] text-[#f5c77e]">系統樣板僅供試玩，不可儲存</span>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              id="btn-var-list-exit"
+              type="button"
+              onClick={handleExit}
+              className="rpg-btn flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-semibold text-[#c8d0de]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              退出
+            </button>
+            <button
+              id="btn-var-list-apply"
+              type="submit"
+              disabled={!selectedEntry}
+              className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Check className="h-3.5 w-3.5" />
+              套用
+            </button>
+          </div>
         </div>
       </form>
     </div>

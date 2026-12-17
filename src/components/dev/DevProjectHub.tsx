@@ -24,8 +24,9 @@ import {
   FIXED_DEFAULT_TOTAL_FLOORS,
   FIXED_MAX_TOTAL_FLOORS,
 } from '../../engine/floorLabel';
-import { useTowerStore } from '../../store/useTowerStore';
+import { useTowerStore, type ProjectSyncStatus } from '../../store/useTowerStore';
 import type { ProjectEntryMeta } from '../../types/schema';
+import { SyncStatusBadge } from '../common/SyncStatusBadge';
 
 interface DevProjectHubProps {
   onLockDev: () => void;
@@ -33,6 +34,7 @@ interface DevProjectHubProps {
 
 export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
   const projectRegistry = useTowerStore((s) => s.projectRegistry);
+  const projectSyncStatusMap = useTowerStore((s) => s.projectSyncStatusMap);
   const refreshProjectRegistry = useTowerStore((s) => s.refreshProjectRegistry);
   const createNewProject = useTowerStore((s) => s.createNewProject);
   const openProjectEntry = useTowerStore((s) => s.openProjectEntry);
@@ -489,6 +491,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                     <ProjectRowCard
                       key={entry.id}
                       entry={entry}
+                      syncStatus={projectSyncStatusMap[entry.id]}
                       disabled={Boolean(busyMessage)}
                       confirmingDelete={confirmDeleteId === entry.id}
                       onRequestDelete={() => setConfirmDeleteId(entry.id)}
@@ -523,6 +526,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
                     <ProjectRowCard
                       key={entry.id}
                       entry={entry}
+                      syncStatus={projectSyncStatusMap[entry.id]}
                       disabled={Boolean(busyMessage)}
                       confirmingDelete={confirmDeleteId === entry.id}
                       onRequestDelete={() => setConfirmDeleteId(entry.id)}
@@ -543,6 +547,7 @@ export function DevProjectHub({ onLockDev }: DevProjectHubProps) {
 
 function ProjectRowCard({
   entry,
+  syncStatus,
   disabled,
   confirmingDelete,
   onRequestDelete,
@@ -551,6 +556,7 @@ function ProjectRowCard({
   onOpen,
 }: {
   entry: ProjectEntryMeta;
+  syncStatus?: ProjectSyncStatus;
   disabled: boolean;
   confirmingDelete: boolean;
   onRequestDelete: () => void;
@@ -584,15 +590,35 @@ function ProjectRowCard({
               系統樣板 · 不可刪除/儲存
             </span>
           ) : (
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                entry.source === 'repo'
-                  ? 'bg-[#1a293a] text-[#7cc4ff]'
-                  : 'bg-[#2a2215] text-[#f5c77e]'
-              }`}
-            >
-              {entry.source === 'repo' ? 'projedit 檔案' : '本機暫存'}
-            </span>
+            <>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  entry.source === 'repo'
+                    ? 'bg-[#1a293a] text-[#7cc4ff]'
+                    : 'bg-[#2a2215] text-[#f5c77e]'
+                }`}
+              >
+                {entry.source === 'repo' ? 'projedit 檔案' : '本機暫存'}
+              </span>
+              {syncStatus && !syncStatus.localhostSaved && (
+                <SyncStatusBadge
+                  id={`hub-status-localhost-${entry.id}`}
+                  saved={false}
+                  savedLabel="已保存"
+                  unsavedLabel="未保存"
+                  title="尚未保存至 Localhost"
+                />
+              )}
+              {syncStatus && !syncStatus.githubUploaded && (
+                <SyncStatusBadge
+                  id={`hub-status-github-${entry.id}`}
+                  saved={false}
+                  savedLabel="已上傳"
+                  unsavedLabel="未上傳"
+                  title="尚未上傳至 GitHub"
+                />
+              )}
+            </>
           )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-[#8d96a8]">

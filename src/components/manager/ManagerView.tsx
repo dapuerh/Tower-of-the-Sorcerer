@@ -3,12 +3,14 @@ import { CloudUpload, HardDrive, Package, Skull } from 'lucide-react';
 import { isSystemTemplateProject } from '../../data/projectFactory';
 import { useTowerStore } from '../../store/useTowerStore';
 import { GithubProjectUploadModal } from '../common/GithubProjectUploadModal';
+import { SyncStatusBadge } from '../common/SyncStatusBadge';
 import { DamageSimulatorBar } from './DamageSimulatorBar';
 import { ItemTable } from './ItemTable';
 import { MonsterTable } from './MonsterTable';
 
 export function ManagerView() {
   const project = useTowerStore((s) => s.project);
+  const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const initialHero = project.config.initialHero;
   const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
   const isSystemTemplate = isSystemTemplateProject(project);
@@ -80,7 +82,15 @@ export function ManagerView() {
             className="rpg-btn flex items-center gap-1.5 rounded-md border-[#22d3ee]/60 px-3 py-2 text-xs font-bold text-[#67e8f9] hover:border-[#67e8f9] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <HardDrive className="h-3.5 w-3.5" />
-            保存至Localhost
+            <span>保存至Localhost</span>
+            {!isSystemTemplate && (
+              <SyncStatusBadge
+                id="manager-status-project-localhost"
+                saved={projectSyncStatus.localhostSaved}
+                savedLabel="已保存"
+                unsavedLabel="未保存"
+              />
+            )}
           </button>
           <button
             id="manager-btn-save-upload-github"
@@ -91,7 +101,15 @@ export function ManagerView() {
             className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            保存並上傳至 GitHub
+            <span>保存並上傳至 GitHub</span>
+            {!isSystemTemplate && (
+              <SyncStatusBadge
+                id="manager-status-project-github"
+                saved={projectSyncStatus.githubUploaded}
+                savedLabel="已上傳"
+                unsavedLabel="未上傳"
+              />
+            )}
           </button>
         </div>
       </div>

@@ -4,6 +4,7 @@ import {
   CloudUpload,
   ExternalLink,
   FolderUp,
+  HardDrive,
   Image as ImageIcon,
   KeyRound,
   RotateCcw,
@@ -32,6 +33,7 @@ import {
 import { useTowerStore } from '../../store/useTowerStore';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SpritePreview } from './SpritePreview';
+import { SyncStatusBadge } from './SyncStatusBadge';
 
 const CATEGORY_TABS: { id: 'all' | AssetCategory; label: string; folderHint?: string }[] = [
   { id: 'all', label: '全部素材' },
@@ -49,6 +51,7 @@ export function AssetManagerModal() {
   const [isDragging, setIsDragging] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [isSyncingGithub, setIsSyncingGithub] = useState(false);
+  const [isSavingLocalhost, setIsSavingLocalhost] = useState(false);
   const [showGithubSettings, setShowGithubSettings] = useState(false);
   const [confirmGithubSyncOpen, setConfirmGithubSyncOpen] = useState(false);
   const [githubCfg, setGithubCfg] = useState<GithubSyncConfig>(() => loadGithubSyncConfig());
@@ -71,6 +74,7 @@ export function AssetManagerModal() {
   if (!isOpen) return null;
 
   const stats = AssetManager.getStats();
+  const syncStatus = AssetManager.getSyncStatus();
   const pendingAssets = AssetManager.getPendingGithubUploads();
   const pendingCount = pendingAssets.length;
   const filteredCatalog =
@@ -173,9 +177,24 @@ export function AssetManagerModal() {
     setBusyKey(entry.key);
     await AssetManager.removeAsset(entry.key);
     setBusyKey(null);
+    const pendingDel = AssetManager.isPendingLocalhost(entry.key);
     setStatusLog({
       tone: 'info',
-      lines: [`已移除 ${entry.path}，自動退回內建像素繪製。`],
+      lines: [
+        pendingDel
+          ? `已暫存移除 ${entry.path}（預覽已退回內建繪製）。請點擊「保存至 Localhost」以套用至磁碟。`
+          : `已移除 ${entry.path}，自動退回內建像素繪製。`,
+      ],
+    });
+  };
+
+  const handleSaveLocalhost = async () => {
+    setIsSavingLocalhost(true);
+    const res = await AssetManager.savePendingToLocalhost();
+    setIsSavingLocalhost(false);
+    setStatusLog({
+      tone: res.ok ? 'success' : 'warning',
+      lines: [res.message],
     });
   };
 
@@ -204,15 +223,30 @@ export function AssetManagerModal() {
     if (snapshot.length === 0) return;
 
     setIsSyncingGithub(true);
+    let localLine: string | null = null;
+    if (AssetManager.getSyncStatus().pendingLocalhostCount > 0) {
+      setStatusLog({
+        tone: 'info',
+        lines: ['步驟 1/2：正在將待保存圖片寫入 Localhost（assets/images/）…'],
+      });
+      const localRes = await AssetManager.savePendingToLocalhost();
+      localLine = localRes.ok
+        ? `✓ ${localRes.message}`
+        : `ℹ Localhost 未寫入（${localRes.message}），將繼續上傳至 GitHub…`;
+    }
+
     setStatusLog({
       tone: 'info',
-      lines: [`準備將 ${snapshot.length} 張圖片上傳至 ${githubCfg.owner}/${githubCfg.repo} (${githubCfg.branch})…`],
+      lines: [
+        ...(localLine ? [localLine] : []),
+        `準備將 ${snapshot.length} 張圖片上傳至 ${githubCfg.owner}/${githubCfg.repo} (${githubCfg.branch})…`,
+      ],
     });
 
     const result = await syncAssetsToGithub(githubCfg, snapshot, (progressMsg) => {
       setStatusLog({
         tone: 'info',
-        lines: [progressMsg],
+        lines: [...(localLine ? [localLine] : []), progressMsg],
       });
     });
 
@@ -223,6 +257,7 @@ export function AssetManagerModal() {
       setStatusLog({
         tone: 'success',
         lines: [
+          ...(localLine ? [localLine] : []),
           result.message,
           `已寫入路徑：${(result.uploadedPaths ?? []).join('、')}`,
         ],
@@ -233,7 +268,7 @@ export function AssetManagerModal() {
       setShowGithubSettings(true);
       setStatusLog({
         tone: 'warning',
-        lines: [result.message],
+        lines: [...(localLine ? [localLine] : []), result.message],
       });
     }
   };
@@ -264,8 +299,8 @@ export function AssetManagerModal() {
                 外部圖片素材管理（已套用 {stats.loadedCount} / {stats.totalCount}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                選取 PNG 會即時預覽套用；點擊「確認上傳並保存至 GitHub」即可直接推送至{' '}
-                <code className="text-[#d8a94b]">assets/images/</code> 對應目錄並觸發網站自動更新
+                選取 PNG 會即時預覽套用（<strong>獨立於專案保存狀態</strong>）；點擊「保存至 Localhost」寫入本地{' '}
+                <code className="text-[#d8a94b]">assets/images/</code>，或「確認保存並上傳至 GitHub」同步推送
               </p>
             </div>
           </div>
@@ -279,25 +314,69 @@ export function AssetManagerModal() {
           </button>
         </div>
 
-        {/* GitHub Sync Bar */}
+        {/* Independent Asset Sync Status + Actions Bar */}
         <div
           id="github-sync-bar"
-          className="mt-3 rounded-lg border border-[#3a475f] bg-[#131823] px-3.5 py-2.5"
+          className="mt-3 flex flex-col gap-2.5 rounded-lg border border-[#3a475f] bg-[#131823] px-3.5 py-2.5"
         >
+          {/* Dedicated Independent Save Status Row */}
+          <div
+            id="asset-sync-status-row"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252e40] pb-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] font-bold text-[#c8d0de]">
+                圖片素材獨立狀態（與專案改動分開）：
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#98a1b2]">
+                <span>保存至 Localhost</span>
+                <SyncStatusBadge
+                  id="status-assets-localhost"
+                  saved={syncStatus.localhostSaved}
+                  savedLabel="已保存"
+                  unsavedLabel="未保存"
+                  count={syncStatus.pendingLocalhostCount}
+                  title="圖片素材寫入 Localhost（assets/images/）的狀態，與地圖/怪物/變量狀態完全獨立"
+                />
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#98a1b2]">
+                <span>上傳至 GitHub</span>
+                <SyncStatusBadge
+                  id="status-assets-github"
+                  saved={syncStatus.githubUploaded}
+                  savedLabel="已上傳"
+                  unsavedLabel="未上傳"
+                  count={syncStatus.pendingGithubCount}
+                  title="圖片素材上傳至 GitHub 的狀態，與地圖/怪物/變量狀態完全獨立"
+                />
+              </span>
+            </div>
+            <a
+              href={targetTreeUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold text-[#7cc4ff] hover:underline"
+              title={targetTreeUrl}
+            >
+              <span>
+                {githubCfg.owner}/{githubCfg.repo} ({githubCfg.branch} → assets/images/)
+              </span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-              <a
-                href={targetTreeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold text-[#7cc4ff] hover:underline"
-                title={targetTreeUrl}
+              <span
+                id="localhost-pending-count-badge"
+                className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-bold ${
+                  syncStatus.pendingLocalhostCount > 0
+                    ? 'bg-[#22d3ee]/15 text-[#67e8f9]'
+                    : 'bg-[#232a38] text-[#8d96a8]'
+                }`}
               >
-                <span>
-                  {githubCfg.owner}/{githubCfg.repo} ({githubCfg.branch} → assets/images/)
-                </span>
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
+                待保存至 Localhost：{syncStatus.pendingLocalhostCount} 項
+              </span>
               <span
                 id="github-pending-count-badge"
                 className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-bold ${
@@ -311,6 +390,25 @@ export function AssetManagerModal() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                id="btn-save-assets-localhost"
+                type="button"
+                disabled={isSavingLocalhost || isSyncingGithub || busyKey !== null}
+                onClick={() => void handleSaveLocalhost()}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
+                  syncStatus.pendingLocalhostCount > 0
+                    ? 'rpg-btn border-[#22d3ee]/70 bg-[#102d38] text-[#67e8f9] hover:border-[#67e8f9]'
+                    : 'border border-[#364156] bg-[#1c2331] text-[#8d96a8] hover:border-[#4b5973] hover:text-[#cbd3e1]'
+                }`}
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                {isSavingLocalhost
+                  ? '保存至 Localhost 中…'
+                  : syncStatus.pendingLocalhostCount > 0
+                    ? `保存至 Localhost（${syncStatus.pendingLocalhostCount}）`
+                    : '保存至 Localhost'}
+              </button>
+
               <button
                 id="btn-toggle-github-settings"
                 type="button"
@@ -326,7 +424,7 @@ export function AssetManagerModal() {
               <button
                 id="btn-confirm-upload-github"
                 type="button"
-                disabled={isSyncingGithub || busyKey !== null}
+                disabled={isSyncingGithub || isSavingLocalhost || busyKey !== null}
                 onClick={handleClickConfirmGithub}
                 className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
                   pendingCount > 0
@@ -336,10 +434,10 @@ export function AssetManagerModal() {
               >
                 <CloudUpload className="h-3.5 w-3.5" />
                 {isSyncingGithub
-                  ? '上傳至 GitHub 中…'
+                  ? '保存並上傳至 GitHub 中…'
                   : pendingCount > 0
-                    ? `確認上傳並保存至 GitHub（${pendingCount}）`
-                    : '確認上傳並保存至 GitHub'}
+                    ? `確認保存並上傳至 GitHub（${pendingCount}）`
+                    : '確認保存並上傳至 GitHub'}
               </button>
             </div>
           </div>
@@ -573,6 +671,7 @@ export function AssetManagerModal() {
         <div className="mt-3 grid flex-1 grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
           {filteredCatalog.map((entry) => {
             const isCustom = AssetManager.hasDirectImage(entry.key);
+            const isPendingLocal = AssetManager.isPendingLocalhost(entry.key);
             const isPendingGh = AssetManager.isPendingGithub(entry.key);
             const customImg = isCustom ? AssetManager.getImage(entry.key) : null;
             const isHeroEntry = entry.key === 'hero';
@@ -586,11 +685,13 @@ export function AssetManagerModal() {
                 key={entry.key}
                 data-asset-card={entry.key}
                 className={`rpg-inset flex items-center gap-3 rounded-md p-2.5 transition-colors ${
-                  isPendingGh
-                    ? 'border-[#d8a94b]/60'
-                    : isCustom
-                      ? 'border-[#44b878]/50'
-                      : ''
+                  isPendingLocal
+                    ? 'border-[#22d3ee]/60'
+                    : isPendingGh
+                      ? 'border-[#d8a94b]/60'
+                      : isCustom
+                        ? 'border-[#44b878]/50'
+                        : ''
                 }`}
               >
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-[#2c3445] bg-[#161b26]">
@@ -607,8 +708,19 @@ export function AssetManagerModal() {
                   <div className="flex items-center justify-between gap-1">
                     <span className="truncate text-xs font-bold text-[#ebe4d3]">{entry.label}</span>
                     <div className="flex shrink-0 items-center gap-1">
+                      {isPendingLocal && (
+                        <span
+                          data-asset-pending-local={entry.key}
+                          className="rounded bg-[#22d3ee]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#67e8f9]"
+                        >
+                          未保存
+                        </span>
+                      )}
                       {isPendingGh && (
-                        <span className="rounded bg-[#d8a94b]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#f2ca74]">
+                        <span
+                          data-asset-pending-gh={entry.key}
+                          className="rounded bg-[#d8a94b]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[#f2ca74]"
+                        >
                           待上傳 GH
                         </span>
                       )}

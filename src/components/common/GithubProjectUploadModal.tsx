@@ -25,6 +25,7 @@ import {
   type GithubSyncConfig,
 } from '../../graphics/githubAssetSync';
 import { useTowerStore } from '../../store/useTowerStore';
+import { SyncStatusBadge } from './SyncStatusBadge';
 
 interface GithubProjectUploadModalProps {
   open: boolean;
@@ -39,7 +40,9 @@ export function GithubProjectUploadModal({
 }: GithubProjectUploadModalProps) {
   const project = useTowerStore((s) => s.project);
   const projectRegistry = useTowerStore((s) => s.projectRegistry);
+  const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
+  const markProjectGithubUploaded = useTowerStore((s) => s.markProjectGithubUploaded);
 
   const mode = getProjectMode(project);
   const projectId = normalizeProjectId(mode, project.meta.projectId, true);
@@ -155,6 +158,7 @@ export function GithubProjectUploadModal({
     setIsUploading(false);
 
     if (result.ok) {
+      markProjectGithubUploaded(projectId);
       setStatusLog({
         tone: 'success',
         lines: [
@@ -213,10 +217,28 @@ export function GithubProjectUploadModal({
         {/* Local Save Summary + Project Snapshot Stats */}
         <div className="rpg-inset flex flex-col gap-2 rounded-md p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#7fe3ab]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {mode === 'fixed' ? '固定樓層版本' : '隨機生成版本'} · {projectId}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#7fe3ab]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {mode === 'fixed' ? '固定樓層版本' : '隨機生成版本'} · {projectId}
+              </span>
+              {!isSystemTemplate && (
+                <>
+                  <SyncStatusBadge
+                    saved={projectSyncStatus.localhostSaved}
+                    savedLabel="已保存"
+                    unsavedLabel="未保存"
+                    title="Localhost 保存狀態"
+                  />
+                  <SyncStatusBadge
+                    saved={projectSyncStatus.githubUploaded}
+                    savedLabel="已上傳"
+                    unsavedLabel="未上傳"
+                    title="GitHub 上傳狀態"
+                  />
+                </>
+              )}
+            </div>
             <a
               href={targetFileUrl}
               target="_blank"
