@@ -25,6 +25,7 @@ import {
   type GithubSyncConfig,
 } from '../../graphics/githubAssetSync';
 import { useTowerStore } from '../../store/useTowerStore';
+import type { TowerProjectData } from '../../types/schema';
 import { SyncStatusBadge } from './SyncStatusBadge';
 
 interface GithubProjectUploadModalProps {
@@ -41,7 +42,6 @@ export function GithubProjectUploadModal({
   const project = useTowerStore((s) => s.project);
   const projectRegistry = useTowerStore((s) => s.projectRegistry);
   const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
-  const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
   const markProjectGithubUploaded = useTowerStore((s) => s.markProjectGithubUploaded);
 
   const mode = getProjectMode(project);
@@ -103,42 +103,32 @@ export function GithubProjectUploadModal({
       return;
     }
 
+    if (!githubCfg.token.trim()) {
+      setStatusLog({
+        tone: 'warning',
+        lines: ['請先在下方輸入具備 Contents 寫入權限的 GitHub PAT 金鑰。'],
+      });
+      return;
+    }
+
+    const latestProject: TowerProjectData = {
+      ...project,
+      meta: {
+        ...project.meta,
+        projectId: normalizeProjectId(mode, project.meta.projectId, false),
+        projectMode: mode,
+        updatedAt: new Date().toISOString(),
+      },
+      config: {
+        ...project.config,
+        randomMode: mode === 'roguelike',
+      },
+    };
+
     setIsUploading(true);
     setStatusLog({
       tone: 'info',
-      lines: ['步驟 1/2：正在保存至 Localhost 與瀏覽器本機…'],
-    });
-
-    // 1. 先保存至 Localhost（projedit/ 磁碟 + IndexedDB）
-    const localRes = await saveActiveProjectToLocalhost();
-    if (!localRes.ok || !localRes.project) {
-      setIsUploading(false);
-      setStatusLog({
-        tone: 'warning',
-        lines: [localRes.message],
-      });
-      return;
-    }
-    const latestProject = localRes.project;
-    const localLine = localRes.diskSaved
-      ? `✓ 已保存至 Localhost（${localRes.filePath}）`
-      : 'ℹ 目前為線上環境無 Localhost 伺服器，已先暫存於瀏覽器本機（IndexedDB）';
-
-    if (!githubCfg.token.trim()) {
-      setIsUploading(false);
-      setStatusLog({
-        tone: 'warning',
-        lines: [
-          localLine,
-          '若要同時上傳至 GitHub，請先在下方輸入具備 Contents 寫入權限的 GitHub PAT 金鑰。',
-        ],
-      });
-      return;
-    }
-
-    setStatusLog({
-      tone: 'info',
-      lines: [localLine, `步驟 2/2：準備將 ${targetGithubPath} 上傳至 GitHub…`],
+      lines: [`準備將 ${targetGithubPath} 上傳至 GitHub…（此操作不會自動保存至 Localhost）`],
     });
 
     const result = await syncProjectFileToGithub(
@@ -150,7 +140,7 @@ export function GithubProjectUploadModal({
       (progressMsg) => {
         setStatusLog({
           tone: 'info',
-          lines: [localLine, progressMsg],
+          lines: [progressMsg],
         });
       },
     );
@@ -162,7 +152,6 @@ export function GithubProjectUploadModal({
       setStatusLog({
         tone: 'success',
         lines: [
-          localLine,
           result.message,
           `目標檔案：${targetGithubPath}（共 ${latestProject.floors.length} 層 / ${Object.keys(latestProject.monsters).length} 種怪物 / ${Object.keys(latestProject.items).length} 種道具）`,
         ],
@@ -173,7 +162,7 @@ export function GithubProjectUploadModal({
     } else {
       setStatusLog({
         tone: 'warning',
-        lines: [localLine, '但上傳至 GitHub 失敗：', result.message],
+        lines: ['上傳至 GitHub 失敗：', result.message],
       });
     }
   };
@@ -196,10 +185,10 @@ export function GithubProjectUploadModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#f2ca74]">
-                保存並上傳至 GitHub（{projectId} · {sourceLabel}）
+                上傳至 GitHub（{projectId} · {sourceLabel}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                先<strong>保存至 Localhost</strong>，再推送至 <code className="text-[#f2ca74]">{targetGithubPath}</code> 並自動部署公開遊玩頁
+                直接推送至 <code className="text-[#f2ca74]">{targetGithubPath}</code> 並自動部署公開遊玩頁（<strong>與保存至 Localhost 分開</strong>）
               </p>
             </div>
           </div>
@@ -214,7 +203,7 @@ export function GithubProjectUploadModal({
           </button>
         </div>
 
-        {/* Local Save Summary + Project Snapshot Stats */}
+        {/* Upload Summary + Project Snapshot Stats */}
         <div className="rpg-inset flex flex-col gap-2 rounded-md p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -225,9 +214,15 @@ export function GithubProjectUploadModal({
               {!isSystemTemplate && (
                 <>
                   <SyncStatusBadge
+                    saved={projectSyncStatus.localSaved}
+                    savedLabel="本機已保存"
+                    unsavedLabel="本機未保存"
+                    title="套用至本機（瀏覽器）保存狀態"
+                  />
+                  <SyncStatusBadge
                     saved={projectSyncStatus.localhostSaved}
-                    savedLabel="已保存"
-                    unsavedLabel="未保存"
+                    savedLabel="Localhost 已保存"
+                    unsavedLabel="Localhost 未保存"
                     title="Localhost 保存狀態"
                   />
                   <SyncStatusBadge
@@ -462,7 +457,7 @@ export function GithubProjectUploadModal({
             className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            {isUploading ? '保存並上傳中…' : '確認保存並上傳至 GitHub'}
+            {isUploading ? '上傳中…' : '確認上傳至 GitHub'}
           </button>
         </div>
       </div>

@@ -134,7 +134,7 @@ export function AssetManagerModal() {
     const lines: string[] = [];
     if (matched.length > 0) {
       lines.push(`已選取並套用 ${matched.length} 張：${matched.join('、')}`);
-      lines.push('請點擊上方「確認上傳並保存至 GitHub」將已選圖片推送至倉庫。');
+      lines.push('請分別點擊上方「保存至 Localhost」寫入本地磁碟，或「上傳至 GitHub」推送至倉庫。');
     }
     if (unmatched.length > 0) {
       lines.push(
@@ -223,30 +223,17 @@ export function AssetManagerModal() {
     if (snapshot.length === 0) return;
 
     setIsSyncingGithub(true);
-    let localLine: string | null = null;
-    if (AssetManager.getSyncStatus().pendingLocalhostCount > 0) {
-      setStatusLog({
-        tone: 'info',
-        lines: ['步驟 1/2：正在將待保存圖片寫入 Localhost（assets/images/）…'],
-      });
-      const localRes = await AssetManager.savePendingToLocalhost();
-      localLine = localRes.ok
-        ? `✓ ${localRes.message}`
-        : `ℹ Localhost 未寫入（${localRes.message}），將繼續上傳至 GitHub…`;
-    }
-
     setStatusLog({
       tone: 'info',
       lines: [
-        ...(localLine ? [localLine] : []),
-        `準備將 ${snapshot.length} 張圖片上傳至 ${githubCfg.owner}/${githubCfg.repo} (${githubCfg.branch})…`,
+        `準備將 ${snapshot.length} 張圖片上傳至 ${githubCfg.owner}/${githubCfg.repo} (${githubCfg.branch})…（此操作不會自動保存至 Localhost）`,
       ],
     });
 
     const result = await syncAssetsToGithub(githubCfg, snapshot, (progressMsg) => {
       setStatusLog({
         tone: 'info',
-        lines: [...(localLine ? [localLine] : []), progressMsg],
+        lines: [progressMsg],
       });
     });
 
@@ -257,7 +244,6 @@ export function AssetManagerModal() {
       setStatusLog({
         tone: 'success',
         lines: [
-          ...(localLine ? [localLine] : []),
           result.message,
           `已寫入路徑：${(result.uploadedPaths ?? []).join('、')}`,
         ],
@@ -268,7 +254,7 @@ export function AssetManagerModal() {
       setShowGithubSettings(true);
       setStatusLog({
         tone: 'warning',
-        lines: [...(localLine ? [localLine] : []), result.message],
+        lines: [result.message],
       });
     }
   };
@@ -299,8 +285,8 @@ export function AssetManagerModal() {
                 外部圖片素材管理（已套用 {stats.loadedCount} / {stats.totalCount}）
               </h3>
               <p className="text-xs text-[#98a1b2]">
-                選取 PNG 會即時預覽套用（<strong>獨立於專案保存狀態</strong>）；點擊「保存至 Localhost」寫入本地{' '}
-                <code className="text-[#d8a94b]">assets/images/</code>，或「確認保存並上傳至 GitHub」同步推送
+                選取 PNG 會即時預覽套用（<strong>獨立於專案保存狀態</strong>）；「保存至 Localhost」（寫入{' '}
+                <code className="text-[#d8a94b]">assets/images/</code>）與「上傳至 GitHub」<strong>各自分開</strong>
               </p>
             </div>
           </div>
@@ -434,10 +420,10 @@ export function AssetManagerModal() {
               >
                 <CloudUpload className="h-3.5 w-3.5" />
                 {isSyncingGithub
-                  ? '保存並上傳至 GitHub 中…'
+                  ? '上傳至 GitHub 中…'
                   : pendingCount > 0
-                    ? `確認保存並上傳至 GitHub（${pendingCount}）`
-                    : '確認保存並上傳至 GitHub'}
+                    ? `上傳至 GitHub（${pendingCount}）`
+                    : '上傳至 GitHub'}
               </button>
             </div>
           </div>
@@ -809,8 +795,8 @@ export function AssetManagerModal() {
 
       <ConfirmDialog
         open={confirmGithubSyncOpen}
-        title="確認上傳並保存至 GitHub"
-        message={`即將以單一提交推送 ${pendingCount} 張圖片至 ${githubCfg.owner}/${githubCfg.repo}（${githubCfg.branch} 分支）的 assets/images/ 對應位置，並觸發 GitHub Pages 自動重新部署。確定送出嗎？`}
+        title="確認上傳至 GitHub"
+        message={`即將以單一提交推送 ${pendingCount} 張圖片至 ${githubCfg.owner}/${githubCfg.repo}（${githubCfg.branch} 分支）的 assets/images/ 對應位置，並觸發 GitHub Pages 自動重新部署（此操作不會自動保存至 Localhost）。確定送出嗎？`}
         detail={confirmDetail}
         confirmLabel="確認推送至 GitHub"
         cancelLabel="取消"

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CloudUpload, HardDrive, Package, Skull } from 'lucide-react';
+import { CloudUpload, HardDrive, Package, Save, Skull } from 'lucide-react';
 import { isSystemTemplateProject } from '../../data/projectFactory';
 import { useTowerStore } from '../../store/useTowerStore';
 import { GithubProjectUploadModal } from '../common/GithubProjectUploadModal';
@@ -12,6 +12,7 @@ export function ManagerView() {
   const project = useTowerStore((s) => s.project);
   const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
   const initialHero = project.config.initialHero;
+  const applyActiveProjectToLocalStorage = useTowerStore((s) => s.applyActiveProjectToLocalStorage);
   const saveActiveProjectToLocalhost = useTowerStore((s) => s.saveActiveProjectToLocalhost);
   const isSystemTemplate = isSystemTemplateProject(project);
   const [subTab, setSubTab] = useState<'monsters' | 'items'>('monsters');
@@ -23,6 +24,12 @@ export function ManagerView() {
 
   const templateTooltip =
     '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改';
+
+  const handleApplyToLocal = async () => {
+    const res = await applyActiveProjectToLocalStorage();
+    setSaveNotice(res.message);
+    window.setTimeout(() => setSaveNotice(null), 3800);
+  };
 
   const handleSaveLocalhost = async () => {
     const res = await saveActiveProjectToLocalhost();
@@ -69,20 +76,46 @@ export function ManagerView() {
 
         <div className="flex flex-wrap items-center gap-2">
           {saveNotice && (
-            <span className="rounded border border-[#44b878]/40 bg-[#142c22] px-2.5 py-1 text-[11px] font-semibold text-[#7fe3ab]">
+            <span
+              id="manager-save-notice"
+              className="rounded border border-[#44b878]/40 bg-[#142c22] px-2.5 py-1 text-[11px] font-semibold text-[#7fe3ab]"
+            >
               {saveNotice}
             </span>
           )}
+          <button
+            id="manager-btn-apply-local"
+            type="button"
+            disabled={isSystemTemplate}
+            onClick={() => void handleApplyToLocal()}
+            title={
+              isSystemTemplate
+                ? templateTooltip
+                : '套用並保存目前修改至瀏覽器本機（IndexedDB，與 Localhost 及 GitHub 分開）'
+            }
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#44b878]/60 px-3 py-2 text-xs font-bold text-[#7fe3ab] hover:border-[#7fe3ab] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>套用至本機</span>
+            {!isSystemTemplate && (
+              <SyncStatusBadge
+                id="manager-status-project-local"
+                saved={projectSyncStatus.localSaved}
+                savedLabel="已保存"
+                unsavedLabel="未保存"
+              />
+            )}
+          </button>
           <button
             id="manager-btn-save-localhost"
             type="button"
             disabled={isSystemTemplate}
             onClick={() => void handleSaveLocalhost()}
-            title={isSystemTemplate ? templateTooltip : '保存目前修改至 Localhost（projedit/）'}
+            title={isSystemTemplate ? templateTooltip : '保存目前修改至 Localhost（projedit/，與上傳至 GitHub 分開）'}
             className="rpg-btn flex items-center gap-1.5 rounded-md border-[#22d3ee]/60 px-3 py-2 text-xs font-bold text-[#67e8f9] hover:border-[#67e8f9] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <HardDrive className="h-3.5 w-3.5" />
-            <span>保存至Localhost</span>
+            <span>保存至 Localhost</span>
             {!isSystemTemplate && (
               <SyncStatusBadge
                 id="manager-status-project-localhost"
@@ -97,11 +130,11 @@ export function ManagerView() {
             type="button"
             disabled={isSystemTemplate}
             onClick={handleOpenGithubUpload}
-            title={isSystemTemplate ? templateTooltip : '先保存至 Localhost，再上傳至 GitHub'}
+            title={isSystemTemplate ? templateTooltip : '直接上傳至 GitHub（不會自動保存至 Localhost）'}
             className="rpg-btn-gold flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            <span>保存並上傳至 GitHub</span>
+            <span>上傳至 GitHub</span>
             {!isSystemTemplate && (
               <SyncStatusBadge
                 id="manager-status-project-github"

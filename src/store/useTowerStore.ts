@@ -147,6 +147,7 @@ function getSlotsKeyForProject(project: TowerProjectData): string {
 }
 
 export interface ProjectSyncStatus {
+  localSaved: boolean;
   localhostSaved: boolean;
   githubUploaded: boolean;
 }
@@ -154,6 +155,7 @@ export interface ProjectSyncStatus {
 const SYNC_STATUS_STORAGE_KEY = 'magic_tower_project_sync_status_v1';
 
 const CLEAN_SYNC_STATUS: ProjectSyncStatus = {
+  localSaved: true,
   localhostSaved: true,
   githubUploaded: true,
 };
@@ -169,6 +171,8 @@ function loadSyncStatusMap(): Record<string, ProjectSyncStatus> {
       if (!val || typeof val !== 'object') continue;
       if (isSystemTemplateId(id)) continue;
       result[id] = {
+        localSaved:
+          typeof val.localSaved === 'boolean' ? val.localSaved : Boolean(val.localhostSaved),
         localhostSaved: Boolean(val.localhostSaved),
         githubUploaded: Boolean(val.githubUploaded),
       };
@@ -283,6 +287,12 @@ interface TowerStore {
   deleteProjectEntry: (entry: ProjectEntryMeta) => Promise<{ ok: boolean; message: string }>;
   returnToProjectHub: () => void;
   updateProjectMeta: (patch: { title?: string; playTitle?: string }) => void;
+  applyActiveProjectToLocalStorage: () => Promise<{
+    ok: boolean;
+    message: string;
+    blocked?: boolean;
+    project?: TowerProjectData;
+  }>;
   saveActiveProjectToLocalhost: () => Promise<{
     ok: boolean;
     diskSaved: boolean;
@@ -438,6 +448,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const targetId = overrideProjectId?.trim().toLowerCase() || getNormalizedProjectId(project);
     if (isSystemTemplateId(targetId)) return;
     const prev = projectSyncStatusMap[targetId] ?? {
+      localSaved: projectSyncStatus.localSaved,
       localhostSaved: projectSyncStatus.localhostSaved,
       githubUploaded: false,
     };
@@ -483,6 +494,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const disk = await trySaveProjectToDevDisk(created);
     persistProject(created, false);
     const createdStatus: ProjectSyncStatus = {
+      localSaved: true,
       localhostSaved: disk.ok,
       githubUploaded: false,
     };
@@ -534,8 +546,8 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       ? { ...CLEAN_SYNC_STATUS }
       : storedStatus ??
         (entry.source === 'repo'
-          ? { localhostSaved: true, githubUploaded: true }
-          : { localhostSaved: false, githubUploaded: false });
+          ? { localSaved: true, localhostSaved: true, githubUploaded: true }
+          : { localSaved: true, localhostSaved: false, githubUploaded: false });
     const isolatedSaves = await loadProjectSaveSlots(getSlotsKeyForProject(loaded));
     const startFloor =
       loaded.floors.find((f) => f.floorNumber === 0)?.floorNumber ??
@@ -592,6 +604,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       const disk = await trySaveProjectToDevDisk(loaded);
       persistProject(loaded, false);
       const importedStatus: ProjectSyncStatus = {
+        localSaved: true,
         localhostSaved: disk.ok,
         githubUploaded: false,
       };
@@ -692,6 +705,37 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       ...(isTemplate ? {} : { projectRegistry: upsertRegistryEntry(projectRegistry, meta) }),
     });
   },
+  applyActiveProjectToLocalStorage: async () => {
+    const current = get().project;
+    if (isSystemTemplateProject(current)) {
+      return {
+        ok: false,
+        blocked: true,
+        message: '系統樣板（play00 / roguelike00）不允許儲存，僅能透過 Antigravity 提出指令修改。',
+      };
+    }
+    const stamped = get().applyAndSaveProject();
+    const meta = await saveLocalProjectToIdb(stamped);
+    const prevStatus = get().projectSyncStatusMap[meta.id] ?? get().projectSyncStatus;
+    const nextStatus: ProjectSyncStatus = {
+      localSaved: true,
+      localhostSaved: prevStatus.localhostSaved,
+      githubUploaded: prevStatus.githubUploaded,
+    };
+    const nextStatusMap = { ...get().projectSyncStatusMap, [meta.id]: nextStatus };
+    writeSyncStatusMap(nextStatusMap);
+    set((s) => ({
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
+      projectSyncStatus: nextStatus,
+      projectSyncStatusMap: nextStatusMap,
+    }));
+    return {
+      ok: true,
+      project: stamped,
+      message: '已套用並保存至本機（瀏覽器 IndexedDB）！',
+    };
+  },
   saveActiveProjectToLocalhost: async () => {
     const current = get().project;
     if (isSystemTemplateProject(current)) {
@@ -702,22 +746,35 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         message: '系統樣板（play00 / roguelike00）不允許儲存，僅能透過 Antigravity 提出指令修改。',
       };
     }
-    const stamped = get().applyAndSaveProject();
-    const meta = await saveLocalProjectToIdb(stamped);
+    const mode = getProjectMode(current);
+    const projectId = normalizeProjectId(mode, current.meta.projectId, false);
+    const stamped: TowerProjectData = {
+      ...current,
+      meta: {
+        ...current.meta,
+        projectId,
+        projectMode: mode,
+        updatedAt: new Date().toISOString(),
+      },
+      config: {
+        ...current.config,
+        randomMode: mode === 'roguelike',
+      },
+    };
     const disk = await trySaveProjectToDevDisk(stamped);
+    const meta = buildProjectEntryMeta(stamped, disk.ok ? 'repo' : get().activeProjectMeta.source ?? 'local');
     const prevStatus = get().projectSyncStatusMap[meta.id] ?? get().projectSyncStatus;
     const nextStatus: ProjectSyncStatus = {
+      localSaved: prevStatus.localSaved,
       localhostSaved: disk.ok,
       githubUploaded: prevStatus.githubUploaded,
     };
     const nextStatusMap = { ...get().projectSyncStatusMap, [meta.id]: nextStatus };
     writeSyncStatusMap(nextStatusMap);
     set((s) => ({
-      activeProjectMeta: { ...meta, source: disk.ok ? 'repo' : 'local' },
-      projectRegistry: upsertRegistryEntry(s.projectRegistry, {
-        ...meta,
-        source: disk.ok ? 'repo' : 'local',
-      }),
+      project: stamped,
+      activeProjectMeta: meta,
+      projectRegistry: upsertRegistryEntry(s.projectRegistry, meta),
       projectSyncStatus: nextStatus,
       projectSyncStatusMap: nextStatusMap,
     }));
@@ -731,13 +788,13 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       };
     }
     return {
-      ok: true,
+      ok: false,
       diskSaved: false,
       filePath: meta.filePath,
       project: stamped,
       message: disk.error
-        ? `Localhost 寫入失敗（${disk.error}），已暫存於瀏覽器本機。`
-        : '目前無法連線至 Localhost 伺服器（線上版環境），已暫存於瀏覽器本機（IndexedDB）。',
+        ? `Localhost 寫入失敗（${disk.error}）。`
+        : '目前無法連線至 Localhost 伺服器（線上版環境），請使用「套用至本機」或「上傳至 GitHub」。',
     };
   },
   saveActiveProjectToLocal: async () => {
@@ -751,16 +808,27 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
         message: '系統樣板（play00 / roguelike00）不允許儲存，僅能透過 Antigravity 提出指令修改。',
       };
     }
-    const localRes = await get().saveActiveProjectToLocalhost();
-    const stamped = localRes.project ?? current;
+    const mode = getProjectMode(current);
+    const projectId = normalizeProjectId(mode, current.meta.projectId, false);
+    const stamped: TowerProjectData = {
+      ...current,
+      meta: {
+        ...current.meta,
+        projectId,
+        projectMode: mode,
+        updatedAt: new Date().toISOString(),
+      },
+      config: {
+        ...current.config,
+        randomMode: mode === 'roguelike',
+      },
+    };
     const fileName = triggerDownloadProjectJson(stamped);
     return {
       ok: true,
       fileName,
-      diskSaved: localRes.diskSaved,
-      message: localRes.diskSaved
-        ? `已保存 ${fileName} 至本機下載與 Localhost（${localRes.filePath}）`
-        : `已匯出下載 ${fileName} 並暫存於瀏覽器本機`,
+      diskSaved: false,
+      message: `已匯出下載 ${fileName}`,
     };
   },
   shareCodeAlert: null,
@@ -2549,7 +2617,11 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     if (!IS_STANDARD_EDITION) {
       persistProject(remote, false);
     }
-    const remoteStatus: ProjectSyncStatus = { localhostSaved: true, githubUploaded: true };
+    const remoteStatus: ProjectSyncStatus = {
+      localSaved: true,
+      localhostSaved: true,
+      githubUploaded: true,
+    };
     const isRemoteTemplate = isSystemTemplateProject(remote);
     const remoteId = getNormalizedProjectId(remote);
     set((s) => {
@@ -2628,11 +2700,20 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
 projectDirtyListener = (mutatedProject) => {
   const id = getNormalizedProjectId(mutatedProject);
   const isTemplate = isSystemTemplateProject(mutatedProject);
-  const dirty: ProjectSyncStatus = { localhostSaved: false, githubUploaded: false };
+  const dirty: ProjectSyncStatus = {
+    localSaved: false,
+    localhostSaved: false,
+    githubUploaded: false,
+  };
   const state = useTowerStore.getState();
   const isCurrent = getNormalizedProjectId(state.project) === id;
   if (isTemplate) {
-    if (isCurrent && (state.projectSyncStatus.localhostSaved || state.projectSyncStatus.githubUploaded)) {
+    if (
+      isCurrent &&
+      (state.projectSyncStatus.localSaved ||
+        state.projectSyncStatus.localhostSaved ||
+        state.projectSyncStatus.githubUploaded)
+    ) {
       useTowerStore.setState({ projectSyncStatus: dirty });
     }
     return;
@@ -2640,9 +2721,13 @@ projectDirtyListener = (mutatedProject) => {
   const prev = state.projectSyncStatusMap[id];
   if (
     prev &&
+    !prev.localSaved &&
     !prev.localhostSaved &&
     !prev.githubUploaded &&
-    (!isCurrent || (!state.projectSyncStatus.localhostSaved && !state.projectSyncStatus.githubUploaded))
+    (!isCurrent ||
+      (!state.projectSyncStatus.localSaved &&
+        !state.projectSyncStatus.localhostSaved &&
+        !state.projectSyncStatus.githubUploaded))
   ) {
     return;
   }

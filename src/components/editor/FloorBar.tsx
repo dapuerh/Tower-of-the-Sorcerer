@@ -16,6 +16,7 @@ import {
   Lock,
   Play,
   Plus,
+  Save,
   Settings2,
   SlidersHorizontal,
   Trash2,
@@ -41,6 +42,7 @@ export function FloorBar({
 }: FloorBarProps) {
   const project = useTowerStore((s) => s.project);
   const projectSyncStatus = useTowerStore((s) => s.projectSyncStatus);
+  const applyActiveProjectToLocalStorage = useTowerStore((s) => s.applyActiveProjectToLocalStorage);
   const floors = project.floors;
   const variableCount = project.variables?.length ?? 0;
   const projectMode = getProjectMode(project);
@@ -53,6 +55,13 @@ export function FloorBar({
   const renameFloor = useTowerStore((s) => s.renameFloor);
 
   const [jumpInput, setJumpInput] = useState('');
+  const [applyNotice, setApplyNotice] = useState<string | null>(null);
+
+  const handleApplyToLocal = async () => {
+    const res = await applyActiveProjectToLocalStorage();
+    setApplyNotice(res.message);
+    window.setTimeout(() => setApplyNotice(null), 3500);
+  };
 
   const currentIdx = Math.max(
     0,
@@ -283,6 +292,39 @@ export function FloorBar({
             一鍵測試當前樓層
           </button>
 
+          {applyNotice && (
+            <span
+              id="editor-apply-local-notice"
+              className="rounded border border-[#44b878]/40 bg-[#142c22] px-2.5 py-1 text-[11px] font-semibold text-[#7fe3ab]"
+            >
+              {applyNotice}
+            </span>
+          )}
+
+          <button
+            id="editor-btn-apply-local"
+            type="button"
+            disabled={isSystemTemplate}
+            onClick={() => void handleApplyToLocal()}
+            title={
+              isSystemTemplate
+                ? '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改'
+                : '套用並保存目前修改至瀏覽器本機（IndexedDB，與 Localhost 及 GitHub 分開）'
+            }
+            className="rpg-btn flex items-center gap-1.5 rounded-md border-[#44b878]/60 px-3 py-1.5 text-xs font-semibold text-[#7fe3ab] hover:border-[#7fe3ab] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>套用至本機</span>
+            {!isSystemTemplate && (
+              <SyncStatusBadge
+                id="editor-status-project-local"
+                saved={projectSyncStatus.localSaved}
+                savedLabel="已保存"
+                unsavedLabel="未保存"
+              />
+            )}
+          </button>
+
           <button
             id="editor-btn-save-upload-github"
             type="button"
@@ -291,12 +333,12 @@ export function FloorBar({
             title={
               isSystemTemplate
                 ? '系統樣板（play00 / roguelike00）不允許儲存或上傳，僅能透過 Antigravity 提出指令修改'
-                : `先保存至 Localhost（目前：${projectSyncStatus.localhostSaved ? '已保存' : '未保存'}），再上傳至 GitHub（目前：${projectSyncStatus.githubUploaded ? '已上傳' : '未上傳'}）`
+                : `直接上傳至 GitHub（目前：${projectSyncStatus.githubUploaded ? '已上傳' : '未上傳'}，不會自動保存至 Localhost）`
             }
             className="rpg-btn flex items-center gap-1.5 rounded-md border-[#4c9ef0]/60 px-3 py-1.5 text-xs font-semibold text-[#7cc4ff] hover:border-[#7cc4ff] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CloudUpload className="h-3.5 w-3.5" />
-            <span>保存並上傳至 GitHub</span>
+            <span>上傳至 GitHub</span>
             {!isSystemTemplate && (
               <SyncStatusBadge
                 id="editor-status-project-github"

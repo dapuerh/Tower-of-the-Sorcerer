@@ -401,7 +401,7 @@ export async function syncProjectJsonToGithub(
       commitUrl,
       fileUrl,
       uploadedPaths: [targetPath],
-      message: `已成功套用儲存並推送至 GitHub（commit ${shortSha}），GitHub Actions 將自動重新建置並更新線上一般版與開發者版！`,
+      message: `已成功推送至 GitHub（commit ${shortSha}），GitHub Actions 將自動重新建置並更新線上一般版與開發者版！`,
     };
   } catch (err) {
     return {

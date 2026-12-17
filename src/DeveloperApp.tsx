@@ -296,7 +296,7 @@ export function App() {
               }
             >
               <HardDrive className="h-3.5 w-3.5" />
-              <span>保存至Localhost</span>
+              <span>保存至 Localhost</span>
               {!isSystemTemplate && (
                 <SyncStatusBadge
                   id="status-project-localhost"
@@ -317,7 +317,7 @@ export function App() {
               title={
                 isSystemTemplate
                   ? templateLockTooltip
-                  : '保存至 Localhost 並匯出下載專案 JSON 檔'
+                  : '匯出下載專案 JSON 檔至本機（不會自動保存至 Localhost）'
               }
             >
               <Download className="h-3.5 w-3.5" />
@@ -333,11 +333,11 @@ export function App() {
               title={
                 isSystemTemplate
                   ? templateLockTooltip
-                  : '先保存至 Localhost，再上傳至 GitHub 並部署公開遊玩頁'
+                  : '直接上傳至 GitHub 並部署公開遊玩頁（與保存至 Localhost 分開）'
               }
             >
               <CloudUpload className="h-3.5 w-3.5" />
-              <span>保存並上傳至 GitHub</span>
+              <span>上傳至 GitHub</span>
               {!isSystemTemplate && (
                 <SyncStatusBadge
                   id="status-project-github"

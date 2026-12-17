@@ -600,12 +600,21 @@ function ProjectRowCard({
               >
                 {entry.source === 'repo' ? 'projedit 檔案' : '本機暫存'}
               </span>
+              {syncStatus && !syncStatus.localSaved && (
+                <SyncStatusBadge
+                  id={`hub-status-local-${entry.id}`}
+                  saved={false}
+                  savedLabel="本機已保存"
+                  unsavedLabel="本機未保存"
+                  title="尚未套用至本機（瀏覽器 IndexedDB）"
+                />
+              )}
               {syncStatus && !syncStatus.localhostSaved && (
                 <SyncStatusBadge
                   id={`hub-status-localhost-${entry.id}`}
                   saved={false}
                   savedLabel="已保存"
-                  unsavedLabel="未保存"
+                  unsavedLabel="Localhost 未保存"
                   title="尚未保存至 Localhost"
                 />
               )}
