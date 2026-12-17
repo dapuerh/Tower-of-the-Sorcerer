@@ -269,7 +269,7 @@ export function FloorBar({
             className="rpg-btn flex items-center gap-1.5 rounded-md border-[#a855f7]/50 px-3 py-1.5 text-xs font-semibold text-[#d8b4fe] hover:border-[#a855f7]"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            變量管理 ({variableCount})
+            變量管理 ({variableCount}/99)
           </button>
 
           <button

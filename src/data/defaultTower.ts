@@ -340,6 +340,7 @@ export function createDefaultTowerProject(): TowerProjectData {
     },
     variables: [
       {
+        id: 'var001',
         name: '變量名稱001',
         initialValue: 0,
         description: '當數值達到 5 或以上時，將觸發 25/F 傑克現身',

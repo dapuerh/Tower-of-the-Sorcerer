@@ -1,4 +1,5 @@
 import type { FloorDef, GameConfig, ItemDef, MonsterDef, TowerProjectData } from '../types/schema';
+import { normalizeVariableDefs } from './variables';
 
 export interface ValidationResult {
   valid: boolean;
@@ -195,13 +196,19 @@ export function validateTowerProject(raw: unknown): ValidationResult {
   };
 
   const normalizedVariables = Array.isArray(raw.variables)
-    ? raw.variables
-        .filter((v): v is Record<string, unknown> => isObject(v) && typeof v.name === 'string' && v.name.trim().length > 0)
-        .map((v) => ({
-          name: (v.name as string).trim(),
-          initialValue: isFiniteNumber(v.initialValue) ? v.initialValue : 0,
-          ...(typeof v.description === 'string' ? { description: v.description } : {}),
-        }))
+    ? normalizeVariableDefs(
+        raw.variables
+          .filter(
+            (v): v is Record<string, unknown> =>
+              isObject(v) && typeof v.name === 'string' && v.name.trim().length > 0,
+          )
+          .map((v) => ({
+            ...(typeof v.id === 'string' ? { id: v.id.trim() } : {}),
+            name: (v.name as string).trim(),
+            initialValue: isFiniteNumber(v.initialValue) ? v.initialValue : 0,
+            ...(typeof v.description === 'string' ? { description: v.description } : {}),
+          })),
+      )
     : undefined;
 
   const normalizedPlayTitle =

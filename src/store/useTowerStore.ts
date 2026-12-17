@@ -77,6 +77,12 @@ import {
 } from '../engine/saveCode';
 import { resolveCell } from '../engine/tileResolver';
 import { validateTowerProject } from '../engine/validator';
+import {
+  MAX_VARIABLES,
+  getNextVariableId,
+  isValidVariableId,
+  normalizeVariableDefs,
+} from '../engine/variables';
 import type {
   ActiveEventSession,
   AppMode,
@@ -399,7 +405,10 @@ interface TowerStore {
   createIndependentNpc: (template: IndependentEventTemplate, customName?: string) => NpcDef;
   upsertNpc: (npc: NpcDef) => void;
   deleteNpc: (npcId: string) => void;
-  upsertVariable: (variable: VariableDef, previousName?: string) => void;
+  upsertVariable: (
+    variable: VariableDef,
+    previousName?: string,
+  ) => { ok: boolean; id?: string; error?: string };
   deleteVariable: (name: string) => void;
   setStartPos: (floorNumber: number, pos: GridPos) => void;
   setFloorStairPos: (floorNumber: number, which: 'upStairPos' | 'downStairPos', pos: GridPos) => void;
@@ -534,8 +543,12 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     }));
   },
   openProjectEntry: async (entry) => {
-    const loaded = await loadProjectByEntry(entry);
-    if (!loaded) return false;
+    const rawLoaded = await loadProjectByEntry(entry);
+    if (!rawLoaded) return false;
+    const loaded: TowerProjectData =
+      rawLoaded.variables && rawLoaded.variables.length > 0
+        ? { ...rawLoaded, variables: normalizeVariableDefs(rawLoaded.variables) }
+        : rawLoaded;
     const isTemplate =
       Boolean(entry.isSystemTemplate) ||
       isSystemTemplateId(entry.id) ||
@@ -1401,7 +1414,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
     const gateCheck = applyAutoOpenIronGates(varApplied.runtime, project);
 
     // 同步至當前專案獨立的 project.variables（與其他專案完全隔離），有實際變動時標記未保存/未上傳
-    const existingVars = [...(project.variables ?? [])];
+    const existingVars = normalizeVariableDefs(project.variables ?? []);
     const existingMap = new Map(existingVars.map((v, idx) => [v.name.trim(), { v, idx }]));
     let changed = false;
     for (const [rawName, rawAmount] of Object.entries(values)) {
@@ -1415,8 +1428,11 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
           changed = true;
         }
       } else {
-        existingVars.push({ name, initialValue: amount });
-        changed = true;
+        const nextId = getNextVariableId(existingVars);
+        if (nextId) {
+          existingVars.push({ id: nextId, name, initialValue: amount });
+          changed = true;
+        }
       }
       const prevRuntimeVal = runtime.variables?.[name];
       if (prevRuntimeVal !== amount) {
@@ -1975,13 +1991,37 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
   upsertVariable: (variable, previousName) => {
     const { project, runtime } = get();
     const cleanName = variable.name.trim();
-    if (!cleanName) return;
+    if (!cleanName) return { ok: false, error: '變量名稱不可為空。' };
 
-    const existing = [...(project.variables ?? [])];
+    const existing = normalizeVariableDefs(project.variables ?? []);
     const matchKey = previousName?.trim() || cleanName;
     const idx = existing.findIndex((v) => v.name === matchKey);
 
+    let assignedId: string;
+    if (idx >= 0) {
+      // 變量編號建立後永久鎖定不可編輯，編輯時一律保留原編號
+      assignedId = isValidVariableId(existing[idx].id)
+        ? existing[idx].id
+        : (getNextVariableId(existing) ?? 'var001');
+    } else {
+      if (existing.length >= MAX_VARIABLES) {
+        return {
+          ok: false,
+          error: `變量數量已達上限（${MAX_VARIABLES} 個，var001～var099）。`,
+        };
+      }
+      const nextId = getNextVariableId(existing);
+      if (!nextId) {
+        return {
+          ok: false,
+          error: `變量數量已達上限（${MAX_VARIABLES} 個，var001～var099）。`,
+        };
+      }
+      assignedId = nextId;
+    }
+
     const nextEntry: VariableDef = {
+      id: assignedId,
       name: cleanName,
       initialValue: Number.isFinite(variable.initialValue) ? variable.initialValue : 0,
       ...(variable.description?.trim() ? { description: variable.description.trim() } : {}),
@@ -2053,6 +2093,7 @@ export const useTowerStore = create<TowerStore>((set, get) => ({
       project: nextProject,
       runtime: { ...runtime, variables: nextRtVars },
     });
+    return { ok: true, id: assignedId };
   },
 
   deleteVariable: (name) => {

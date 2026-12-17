@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ListFilter, LogOut, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ListFilter, Lock, LogOut, SlidersHorizontal, X } from 'lucide-react';
 import { IS_STANDARD_EDITION } from '../../config/edition';
 import { isSystemTemplateProject, normalizeProjectId } from '../../data/projectFactory';
 import { formatAppearConditionLabel } from '../../engine/events';
 import { getProjectMode } from '../../engine/floorLabel';
+import { getNextVariableId, normalizeVariableDefs } from '../../engine/variables';
 import { useTowerStore } from '../../store/useTowerStore';
 import { SyncStatusBadge } from './SyncStatusBadge';
 
@@ -20,16 +21,25 @@ export function VariableListModal() {
   const isSystemTemplate = isSystemTemplateProject(project);
 
   const variableEntries = useMemo(() => {
-    const map = new Map<string, { name: string; initialValue: number; description?: string }>();
-    for (const v of project.variables ?? []) {
-      const key = v.name.trim();
-      if (!key) continue;
-      map.set(key, { name: key, initialValue: v.initialValue, description: v.description });
+    const normalized = normalizeVariableDefs(project.variables ?? []);
+    const map = new Map<
+      string,
+      { id: string; name: string; initialValue: number; description?: string }
+    >();
+    for (const v of normalized) {
+      map.set(v.name, {
+        id: v.id ?? 'var001',
+        name: v.name,
+        initialValue: v.initialValue,
+        description: v.description,
+      });
     }
     for (const key of Object.keys(runtime.variables ?? {})) {
       const trimmed = key.trim();
       if (!trimmed || map.has(trimmed)) continue;
-      map.set(trimmed, { name: trimmed, initialValue: 0 });
+      const syntheticId = getNextVariableId(Array.from(map.values()));
+      if (!syntheticId) break;
+      map.set(trimmed, { id: syntheticId, name: trimmed, initialValue: 0 });
     }
     return Array.from(map.values());
   }, [project.variables, runtime.variables]);
@@ -159,7 +169,7 @@ export function VariableListModal() {
                 >
                   {variableEntries.map((entry) => (
                     <option key={entry.name} value={entry.name}>
-                      {entry.name}
+                      [{entry.id}] {entry.name}
                     </option>
                   ))}
                 </select>
@@ -167,6 +177,20 @@ export function VariableListModal() {
 
               {selectedEntry && (
                 <div className="rpg-inset flex flex-col gap-2.5 rounded-lg p-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#c8d0de]">
+                      <Lock className="h-3 w-3 text-[#8d96a8]" />
+                      變量編號（不可編輯）
+                    </span>
+                    <span
+                      id="var-list-selected-id"
+                      title="變量編號由系統自動配發，不可編輯"
+                      className="font-mono-num rounded border border-[#4a5568]/70 bg-[#1a202c] px-2 py-0.5 text-xs font-bold text-[#cbd5e1]"
+                    >
+                      {selectedEntry.id}
+                    </span>
+                  </div>
+
                   <label className="flex flex-col gap-1.5 text-xs font-semibold text-[#c8d0de]">
                     <span>變量數值（可輸入數字編輯）</span>
                     <input

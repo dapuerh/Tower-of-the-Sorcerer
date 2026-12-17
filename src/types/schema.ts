@@ -109,8 +109,9 @@ export interface IronGateDef {
   condition: GateCondition;
 }
 
-/** 變量定義（專案預設的 [變量名稱] 與初始 [變量數值]） */
+/** 變量定義（專案預設的 [變量編號]（不可編輯，var001～var099）、[變量名稱] 與初始 [變量數值]） */
 export interface VariableDef {
+  id?: string;
   name: string;
   initialValue: number;
   description?: string;
